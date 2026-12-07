@@ -585,42 +585,71 @@ int renderer_draw_boxes(Renderer *r, const mat4 *mvp, const vec3 *eye, const Sky
 }
 
 /* Draw the box outline around the voxel the player is aiming at. */
+/* The selection outline, drawn as twelve camera-facing ribbons instead of GL_LINES.
+   A line is one pixel wide on every GLES2 device that matters and cannot be widened
+   portably, which left the target block barely marked; a ribbon is a pair of
+   triangles stretched along each cube edge and pushed out toward the eye, so its
+   width on screen stays readable at any distance. */
 int renderer_draw_highlight(Renderer *r, const mat4 *mvp, const vec3 *eye, const Sky *sky, int bx,
                             int by, int bz) {
-  static QuadVertex lines[24];
-  static bool built = false;
-  if (!built) {
-    static const int e[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7},
-                                 {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-    static const float cp[8][3] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0},
-                                   {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}};
-    for (int i = 0; i < 12; ++i) {
-      for (int k = 0; k < 2; ++k) {
-        QuadVertex *mv = &lines[i * 2 + k];
-        mv->x = cp[e[i][k]][0] * 1.004f - 0.002f;
-        mv->y = cp[e[i][k]][1] * 1.004f - 0.002f;
-        mv->z = cp[e[i][k]][2] * 1.004f - 0.002f;
-        mv->u = 0.5f / (float)ATLAS_PX; /* the white texel of the atlas */
-        mv->v = 0.5f / (float)ATLAS_PX;
-        mv->shade = 1.0f;
-        mv->r = mv->g = mv->b = 0.02f;
-        mv->a = 0.8f;
-      }
+  static QuadVertex quads[72]; /* 12 edges x 2 triangles x 3 corners */
+  static const int e[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7},
+                               {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
+  static const float cp[8][3] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0},
+                                 {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}};
+  const float hw = 0.013f; /* ribbon half width in blocks */
+  vec3 base = v3((float)bx, (float)by, (float)bz);
+
+  int n = 0;
+  for (int i = 0; i < 12; ++i) {
+    vec3 a = v3add(base, v3scale(v3(cp[e[i][0]][0], cp[e[i][0]][1], cp[e[i][0]][2]), 1.004f));
+    vec3 b = v3add(base, v3scale(v3(cp[e[i][1]][0], cp[e[i][1]][1], cp[e[i][1]][2]), 1.004f));
+    a = v3sub(a, v3(0.002f, 0.002f, 0.002f));
+    b = v3sub(b, v3(0.002f, 0.002f, 0.002f));
+
+    /* The ribbon faces the eye: push its corners out along the edge-to-eye
+       direction so it never turns edge-on and vanishes. */
+    vec3 mid = v3scale(v3add(a, b), 0.5f);
+    vec3 to_eye = v3norm(v3sub(*eye, mid));
+    vec3 dir = v3norm(v3sub(b, a));
+    vec3 side = v3norm(v3cross(dir, to_eye));
+    vec3 off = v3scale(side, hw);
+    /* A ribbon seen exactly along its own length has no area; nudge the
+       endpoints along the edge so the two end caps keep some width. */
+    vec3 ext = v3scale(dir, hw * 0.5f);
+
+    static const int order[6][2] = {{-1, -1}, {-1, 1}, {1, 1}, {-1, -1}, {1, 1}, {1, -1}};
+    for (int k = 0; k < 6; ++k) {
+      QuadVertex *mv = &quads[n++];
+      vec3 p = order[k][0] < 0 ? a : b;
+      p = v3add(p, v3scale(ext, (float)order[k][0]));
+      p = v3add(p, v3scale(off, (float)order[k][1]));
+      mv->x = p.x;
+      mv->y = p.y;
+      mv->z = p.z;
+      mv->u = 0.5f / (float)ATLAS_PX; /* the white texel of the atlas */
+      mv->v = 0.5f / (float)ATLAS_PX;
+      mv->shade = 1.0f;
+      mv->r = mv->g = mv->b = 0.02f;
+      mv->a = 0.55f;
     }
-    built = true;
   }
+
   glUseProgram(r->prog);
   glBindTexture(GL_TEXTURE_2D, r->atlas);
   glUniform1i(r->u_tex, 0);
   set_common(r, NULL, mvp, eye, sky, true);
-  glUniform3f(r->u_origin, (float)bx, (float)by, (float)bz);
+  /* Ribbons are world-space geometry here, so the shader must not re-offset. */
+  glUniform3f(r->u_origin, 0.0f, 0.0f, 0.0f);
   glUniform1f(r->u_cut, 0.01f);
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glDisable(GL_CULL_FACE); /* half the ribbons wind backwards by construction */
   glBindBuffer(GL_ARRAY_BUFFER, r->quad_vbo);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(lines), lines, GL_DYNAMIC_DRAW);
+  glBufferData(GL_ARRAY_BUFFER, sizeof(quads), quads, GL_DYNAMIC_DRAW);
   bind_quad_attrs(r);
-  glDrawArrays(GL_LINES, 0, 24);
+  glDrawArrays(GL_TRIANGLES, 0, 72);
+  glEnable(GL_CULL_FACE);
   glDisable(GL_BLEND);
   return 1;
 }
