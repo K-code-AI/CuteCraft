@@ -98,9 +98,11 @@ static bool init_headless(int width, int height) {
 
 static bool init_windowed(int width, int height, const char *title, bool fullscreen) {
   if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-    fox_log("SDL_Init(video) failed: %s", SDL_GetError());
+    fox_log("SDL_Init(video) failed: %s (SDL_VIDEODRIVER=%s)", SDL_GetError(),
+            SDL_getenv("SDL_VIDEODRIVER") ? SDL_getenv("SDL_VIDEODRIVER") : "unset");
     return false;
   }
+  fox_log("video driver: %s", SDL_GetCurrentVideoDriver());
   SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
   SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
@@ -108,7 +110,6 @@ static bool init_windowed(int width, int height, const char *title, bool fullscr
   SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 16);
   SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
   SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-  SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0); /* GLES: no profile bits */
 
   Uint32 flags = SDL_WINDOW_OPENGL | SDL_WINDOW_SHOWN;
   if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
@@ -118,7 +119,25 @@ static bool init_windowed(int width, int height, const char *title, bool fullscr
     fox_log("SDL_CreateWindow failed: %s", SDL_GetError());
     return false;
   }
-  SDL_GLContext ctx = SDL_GL_CreateContext(win);
+
+  /* Ask for ES 2 by name. Left unset, SDL hands the request to EGL with no version at
+   * all, and the Mali blob on the R36S answers with a 1.x context - which has no
+   * shaders, so every draw call in this engine would fail with an unhelpful code.
+   * If a driver refuses the explicit request, fall back to asking for nothing. */
+  SDL_GLContext ctx = EGL_NO_CONTEXT;
+  for (int attempt = 0; attempt < 2 && ctx == EGL_NO_CONTEXT; ++attempt) {
+    if (attempt == 0) {
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    } else {
+      fox_log("no ES 2 context (%s), asking EGL without a version", SDL_GetError());
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 0);
+      SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    }
+    ctx = SDL_GL_CreateContext(win);
+  }
   if (!ctx) {
     fox_log("SDL_GL_CreateContext failed: %s", SDL_GetError());
     SDL_DestroyWindow(win);
