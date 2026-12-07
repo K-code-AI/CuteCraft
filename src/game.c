@@ -1,4 +1,5 @@
 #include "game.h"
+#include "animals.h"
 #include "atlas.h"
 #include "cfg.h"
 #include "font.h"
@@ -170,6 +171,7 @@ bool game_init(Game *g, WorldPreset preset, uint32_t seed) {
   if (fox_log_verbose()) fox_log("load: textures %.0f ms", (fox_now() - t1) * 1000.0);
   hud_init(&g->hud);
   player_init(&g->player, &g->world);
+  herd_init(&g->herd, &g->world);
   g->time_of_day = cfg.day_night ? 0.28f : 0.25f;
   sky_update(&g->sky, g->time_of_day, cfg.day_night);
   g->state = FOX_LOAD;
@@ -211,6 +213,7 @@ void game_frame(Game *g, const Intent *in, float dt) {
 
   player_update(&g->player, &g->world, in, dt);
   interact(g, in);
+  herd_update(&g->herd, &g->world, &g->player, dt);
 
   if (cfg.day_night) {
     g->time_of_day += dt / fox_maxf(30.0f, cfg.day_length_sec);
@@ -248,6 +251,9 @@ static void draw_hud(Game *g) {
   snprintf(buf, sizeof(buf), "%02d:%02d  %s%s", hours, mins,
            g->player.flying ? "FLY" : "WALK", g->player.third_person ? "  3RD" : "  1ST");
   hud_text_shadow(h, buf, 6, 26, 1, 0.85f, 0.9f, 0.85f, 0.85f);
+
+  snprintf(buf, sizeof(buf), "%d ANIMALS", herd_live(&g->herd));
+  hud_text_shadow(h, buf, 6, 36, 1, 0.85f, 0.9f, 0.85f, 0.85f);
 
   /* hotbar */
   int slot = 26, gap = 3;
@@ -300,7 +306,8 @@ void game_draw(Game *g) {
 
   g->draws_last_frame = renderer_draw_world(&g->rend, &g->world, &cam, &g->sky);
 
-  /* creatures: the fox herself plus whatever is wandering nearby */
+  /* creatures: the fox herself plus whatever is wandering nearby. They are
+   * simulated on a fixed step, so render them between the last two states. */
   renderer_boxes_reset(&g->rend);
   BoxInst tmp[RIG_MAX_BOXES];
   if (g->player.third_person) {
@@ -309,8 +316,12 @@ void game_draw(Game *g) {
                         g->player.sneak ? 0.92f : 1.0f);
     for (int i = 0; i < nb; ++i) renderer_box(&g->rend, &tmp[i]);
   }
+  herd_submit(&g->herd, &g->world, &g->rend, g->sim_alpha);
 
-  g->draws_last_frame += renderer_draw_boxes(&g->rend, &vp, &cam.eye, &g->sky);
+  int box_calls = renderer_draw_boxes(&g->rend, &vp, &cam.eye, &g->sky);
+  if (fox_log_verbose())
+    fox_log("boxes: %d animals, %d calls", herd_live(&g->herd), box_calls);
+  g->draws_last_frame += box_calls;
 
   if (g->player.has_target && g->state == FOX_PLAY)
     renderer_draw_highlight(&g->rend, &vp, &cam.eye, &g->sky, g->player.tx, g->player.ty,

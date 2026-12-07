@@ -171,6 +171,9 @@ int main(int argc, char **argv) {
     float dt = (float)((double)(now - t_last) / (double)SDL_GetPerformanceFrequency());
     t_last = now;
     if (dt > 0.25f) dt = 0.25f;
+    if (opt.headless && dt < 1.0f / 60.0f) dt = 1.0f / 60.0f; /* headless frames cost no
+                                                     * vsync wait, so keep the sim clock
+                                                     * moving or nothing ever animates */
     if (dt <= 0.0f) dt = 0.001f;
 
     input_new_frame(dt);
@@ -191,6 +194,9 @@ int main(int argc, char **argv) {
     }
 
     if (game.want_quit) running = false;
+
+    /* how far into the next step the render sits, for creature smoothing */
+    game.sim_alpha = fox_clampf((float)(acc / (double)step), 0.0f, 1.0f);
 
     game_draw(&game);
 

@@ -2,6 +2,7 @@
 #ifndef FOX_GAME_H
 #define FOX_GAME_H
 
+#include "animals.h"
 #include "hud.h"
 #include "player.h"
 #include "renderer.h"
@@ -15,11 +16,13 @@ typedef struct {
   GLuint tex_atlas, tex_font;
   Hud hud;
   Player player;
+  Herd herd;
   Sky sky;
   GameState state;
 
   float time_of_day; /* 0..1 */
   double elapsed;
+  float sim_alpha; /* how far this render is into the last sim step */
   int screen_w, screen_h;
 
   int fps;

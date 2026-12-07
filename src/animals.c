@@ -1,0 +1,441 @@
+/* Foxcraft - the herds.
+ *
+ * No pathfinding, no heap, no full-world scans: each animal is a few floats
+ * that follow the same three rules every sim step (gravity + ground snap,
+ * steer by testing the block in front, run from the player), and the pool is
+ * topped up with two spawn/despawn probes per frame.
+ */
+#include "animals.h"
+#include "atlas.h"
+#include "util.h"
+
+#include <math.h>
+#include <string.h>
+
+/* ------------------------------------------------------------------ tuning */
+
+#define A_GRAVITY 22.0f   /* blocks/s^2, gentler than the player's fall      */
+#define A_MAX_FALL 34.0f
+#define A_FLEE_TIME 1.6f  /* how long a scare keeps them running             */
+#define A_FLEE_NEAR 5.0f  /* they bolt when you get this close               */
+#define A_FLEE_HYST 7.0f  /* ...and stay spooked until you are this far away */
+#define A_DESPAWN_D 64.0f /* beyond this from the player a herd member goes  */
+#define A_MIN_SPAWN_D 12.0f
+#define A_MAX_SPAWN_D 38.0f
+#define A_HEAD_ROOM 2     /* clear blocks needed above the surface           */
+#define A_PROBE_D 0.55f   /* how far ahead of the nose a block is tested     */
+#define A_CHECK_PERIOD (1.0f / 30.0f) /* two spawn/despawn probes per second */
+#define A_MIN_LIVE 6      /* below this we try harder to place an animal     */
+
+/* How often each species shows up: rabbits and chickens everywhere, deer rare. */
+typedef struct {
+  float walk, flee; /* preferred speeds, blocks/s   */
+  float stride;     /* leg cycles per block travelled */
+  float graze;      /* head pitch while feeding, radians */
+  float scale_lo, scale_hi;
+} AnimalKind;
+
+static const AnimalKind k_kind[SPECIES_COUNT] = {
+    {/* rabbit  */ 2.3f, 5.2f, 3.1f, 0.00f, 0.88f, 1.06f},
+    {/* chicken */ 1.5f, 4.0f, 3.6f, 0.55f, 0.90f, 1.04f},
+    {/* deer    */ 2.1f, 5.6f, 1.7f, 0.85f, 0.94f, 1.10f},
+    {/* fox     */ 2.9f, 6.0f, 2.6f, 0.35f, 0.92f, 1.06f},
+};
+
+/* ------------------------------------------------------------------ helpers */
+
+static float wrap_yaw(float y) {
+  while (y > 3.14159265f) y -= 6.2831853f;
+  while (y < -3.14159265f) y += 6.2831853f;
+  return y;
+}
+
+/* Small creatures squeeze between blocks that would stop the player, so the
+ * box is sized from the animal rather than reusing P_HALF_W / P_HEIGHT. */
+static bool kind_blocked(const World *w, vec3 p, float hw, float hgt) {
+  int x0 = (int)floorf(p.x - hw + 0.01f), x1 = (int)floorf(p.x + hw - 0.01f);
+  int z0 = (int)floorf(p.z - hw + 0.01f), z1 = (int)floorf(p.z + hw - 0.01f);
+  int y0 = (int)floorf(p.y + 0.01f), y1 = (int)floorf(p.y + hgt - 0.01f);
+  for (int y = y0; y <= y1; ++y)
+    for (int z = z0; z <= z1; ++z)
+      for (int x = x0; x <= x1; ++x)
+        if (world_solid_at(w, x, y, z)) return true;
+  return false;
+}
+
+static float kind_height(Species s) {
+  switch (s) {
+    case SPECIES_DEER: return 1.05f;
+    case SPECIES_FOX: return 0.72f;
+    default: return 0.52f;
+  }
+}
+
+static float kind_hw(Species s) {
+  switch (s) {
+    case SPECIES_DEER: return 0.24f;
+    case SPECIES_FOX: return 0.20f;
+    default: return 0.16f;
+  }
+}
+
+/* Depth of standing water above the ground under this column, 0 when dry. */
+static int water_depth(const World *w, int x, int y, int z) {
+  int d = 0;
+  while (d < 4 && world_get(w, x, y + d, z) == BLK_WATER) ++d;
+  return d;
+}
+
+/* Topmost walkable surface at or below from_y: solid, not a leaf, dry, with
+ * head room and no water pooling on it. Returns -1 when there is none. */
+static int stand_top_below(const World *w, int x, int z, int from_y) {
+  for (int y = from_y; y >= 1; --y) {
+    Block b = world_get(w, x, y, z);
+    if (!k_blocks[b].solid || b == BLK_LEAVES) continue;
+    for (int k = 1; k <= A_HEAD_ROOM; ++k) {
+      Block a = world_get(w, x, y + k, z);
+      if (k_blocks[a].solid || a == BLK_WATER) return -1;
+    }
+    if (water_depth(w, x, y + 1, z) > 0) return -1;
+    return y;
+  }
+  return -1;
+}
+
+/* The surface we want an animal to stand on: grass-ish and dry. Sand at the
+ * pond edge is allowed so beaches get rabbits too. */
+static bool ground_is_grassy(Block b) {
+  return b == BLK_GRASS || b == BLK_SAND || b == BLK_DIRT;
+}
+
+/* Draw order inside the batch follows the atlas rows, so a mixed herd costs
+ * fewer texture switches than one animal per species. */
+static const Species k_species_bag[12] = {
+    SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT,
+    SPECIES_CHICKEN, SPECIES_CHICKEN, SPECIES_CHICKEN,
+    SPECIES_FOX, SPECIES_FOX,
+    SPECIES_DEER, SPECIES_RABBIT,
+};
+#define A_BAG_SIZE ((int)(sizeof(k_species_bag) / sizeof(k_species_bag[0])))
+
+/* ------------------------------------------------------------------- spawn */
+
+static Animal *herd_free_slot(Herd *h) {
+  for (int i = 0; i < MAX_ANIMALS; ++i)
+    if (!h->list[i].active) return &h->list[i];
+  return NULL;
+}
+
+/* One attempt at a spot in the ring around the player. Cheap: two noise
+ * calls plus a handful of block queries, and it gives up fast. */
+static bool herd_try_spawn(Herd *h, const World *w, const Player *p) {
+  Animal *a = herd_free_slot(h);
+  if (!a) return false;
+
+  /* Spawn in a ring around the player, biased toward where they are looking:
+   * a herd that only ever appears behind you is a herd nobody sees. The walk
+   * direction for a heading h is (-sin h, -cos h), hence atan2 below. */
+  float ang = atan2f(-cosf(p->yaw), -sinf(p->yaw)) + rng_range(&h->rng, -1.35f, 1.35f);
+  float dist = rng_range(&h->rng, A_MIN_SPAWN_D, A_MAX_SPAWN_D);
+  int x = (int)(p->pos.x + cosf(ang) * dist);
+  int z = (int)(p->pos.z + sinf(ang) * dist);
+  if (x < 2 || z < 2 || x > w->spec->sx - 3 || z > w->spec->sz - 3) return false;
+
+  /* The ring can reach chunks the streaming thread has not filled yet. Ask
+   * for the deterministic terrain top instead of reading empty voxels, then
+   * only accept it once the chunk is actually there to stand on. */
+  int guess = world_surface_y(w, x, z);
+  int cx = x / CHUNK_XZ, cz = z / CHUNK_XZ;
+  if (!world_chunk_ready(w, cx, cz)) return false;
+
+  int top = stand_top_below(w, x, z, fox_clampi(guess + 2, 1, w->height - 1));
+  if (top < 0) return false;
+  if (top + 1 <= w->water_y) return false; /* a pond floor is not a meadow */
+  if (!ground_is_grassy(world_get(w, x, top, z))) return false;
+
+  Species sp = k_species_bag[rng_below(&h->rng, A_BAG_SIZE)];
+
+  const AnimalKind *k = &k_kind[sp];
+  vec3 feet = v3(x + 0.5f, (float)(top + 1), z + 0.5f);
+  float hw = kind_hw(sp);
+  if (kind_blocked(w, feet, hw, kind_height(sp))) return false;
+  /* never drop one on top of the player or another animal */
+  float dxp = feet.x - p->pos.x, dzp = feet.z - p->pos.z;
+  if (dxp * dxp + dzp * dzp < A_MIN_SPAWN_D * A_MIN_SPAWN_D) return false;
+  for (int i = 0; i < MAX_ANIMALS; ++i) {
+    if (!h->list[i].active) continue;
+    float dx = h->list[i].pos.x - feet.x, dz = h->list[i].pos.z - feet.z;
+    if (dx * dx + dz * dz < 2.5f) return false;
+  }
+
+  memset(a, 0, sizeof(*a));
+  a->active = true;
+  a->species = sp;
+  a->pos = feet;
+  a->prev = feet;
+  a->heading = rng_float(&h->rng) * 6.2831853f;
+  a->yaw = a->heading;
+  a->state = (rng_below(&h->rng, 3) == 0) ? ASTATE_IDLE : ASTATE_WALK;
+  a->state_t = rng_range(&h->rng, 1.2f, 4.0f);
+  a->scale = rng_range(&h->rng, k->scale_lo, k->scale_hi);
+  a->salt = rng_next(&h->rng) | 1u;
+  h->spawns++;
+  return true;
+}
+
+/* ------------------------------------------------------------------ per-animal */
+
+/* Turn by the shortest route so they never spin the long way round. */
+static float turn_toward(float cur, float want, float max_step) {
+  float d = wrap_yaw(want - cur);
+  if (d > max_step) d = max_step;
+  if (d < -max_step) d = -max_step;
+  return wrap_yaw(cur + d);
+}
+
+/* Pick a heading that is not into water, off a cliff or into a wall. Three
+ * candidate directions before an animal just gives up and stands still. */
+static float steer_heading(const World *w, const Animal *a, float want) {
+  float hw = kind_hw(a->species);
+  int feet_y = (int)floorf(a->pos.y);
+  for (int t = 0; t < 3; ++t) {
+    float cand = wrap_yaw(want + (t == 0 ? 0.0f : (t == 1 ? 1.5708f : -1.5708f)));
+    float fx = a->pos.x + -sinf(cand) * A_PROBE_D; /* rig forward is -z at yaw 0 */
+    float fz = a->pos.z + -cosf(cand) * A_PROBE_D;
+    int bx = (int)floorf(fx), bz = (int)floorf(fz);
+    if (bx < 1 || bz < 1 || bx > w->spec->sx - 2 || bz > w->spec->sz - 2) continue;
+    int top = stand_top_below(w, bx, bz, feet_y + 1);
+    if (top < 0) continue;                             /* wall, or no floor to walk onto */
+    if (top > feet_y + 1) continue;                    /* a two-block cliff is not a step */
+    if (top < feet_y - 1) continue;                    /* ledge: they will not walk off it */
+    if (water_depth(w, bx, top + 1, bz) > 1) continue;   /* deeper than a block: turn away */
+    vec3 probe = v3(fx, (float)top + 1.0f, fz);
+    if (kind_blocked(w, probe, hw, kind_height(a->species))) continue;
+    return cand;
+  }
+  return wrap_yaw(want + 2.4f); /* nothing worked: wander back the other way */
+}
+
+static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, float dt) {
+  const AnimalKind *k = &k_kind[a->species];
+  float hw = kind_hw(a->species);
+  float hgt = kind_height(a->species);
+
+  /* --- state machine --- */
+  a->state_t -= dt;
+  float dxp = p->pos.x - a->pos.x, dzp = p->pos.z - a->pos.z;
+  float dp2 = dxp * dxp + dzp * dzp;
+  bool close_now = dp2 < A_FLEE_NEAR * A_FLEE_NEAR;
+  bool still_spooked = dp2 < A_FLEE_HYST * A_FLEE_HYST && a->state == ASTATE_FLEE;
+
+  if (close_now || still_spooked) {
+    if (a->state != ASTATE_FLEE) a->state_t = A_FLEE_TIME;
+    a->state = ASTATE_FLEE;
+    a->heading = atan2f(-dzp, -dxp); /* straight away from the player */
+  } else if (a->state == ASTATE_FLEE && a->state_t <= 0.0f) {
+    a->state = ASTATE_WALK;
+    a->state_t = rng_range(&h->rng, 2.0f, 5.0f);
+  } else if (a->state_t <= 0.0f) {
+    switch (a->state) {
+      case ASTATE_IDLE:
+        /* chance of stopping for a bite before moving on */
+        if (k->graze > 0.0f && rng_below(&h->rng, 4) == 0) {
+          a->state = ASTATE_GRAZE;
+          a->state_t = rng_range(&h->rng, 1.6f, 3.6f);
+        } else {
+          a->state = ASTATE_WALK;
+          a->state_t = rng_range(&h->rng, 2.5f, 6.0f);
+        }
+        break;
+      case ASTATE_GRAZE:
+        a->state = ASTATE_WALK;
+        a->state_t = rng_range(&h->rng, 2.5f, 6.0f);
+        break;
+      default: /* WALK */
+        if (rng_below(&h->rng, 3) == 0) {
+          a->state = ASTATE_IDLE;
+          a->state_t = rng_range(&h->rng, 1.0f, 2.6f);
+        } else {
+          a->heading = rng_float(&h->rng) * 6.2831853f; /* new direction */
+          a->state_t = rng_range(&h->rng, 3.0f, 7.0f);
+        }
+        break;
+    }
+  }
+
+  bool moving = (a->state == ASTATE_WALK || a->state == ASTATE_FLEE);
+  float want_speed = (a->state == ASTATE_FLEE) ? k->flee : k->walk;
+  if (!moving) want_speed = 0.0f;
+
+  /* --- steering --- */
+  float target_yaw = a->heading;
+  if (moving) {
+    a->heading = steer_heading(w, a, a->heading);
+    target_yaw = a->heading;
+  } else if (a->state == ASTATE_GRAZE && k->graze > 0.0f) {
+    /* nibbling: face the ground */
+    float hp = -k->graze;
+    a->head_pitch += (hp - a->head_pitch) * fox_clampf(4.0f * dt, 0.0f, 1.0f);
+  }
+  if (a->state != ASTATE_GRAZE)
+    a->head_pitch += (0.0f - a->head_pitch) * fox_clampf(4.0f * dt, 0.0f, 1.0f);
+
+  /* --- horizontal move with a per-axis block test (1-block walls stop them) --- */
+  float fwd_x = -sinf(target_yaw), fwd_z = -cosf(target_yaw);
+  a->prev_yaw = a->yaw;
+  if (moving) a->yaw = turn_toward(a->yaw, target_yaw, 3.6f * dt);
+
+  /* gentle acceleration so a spooked rabbit winds up rather than teleporting */
+  float cur = a->speed01 * k->walk;
+  cur += (want_speed - cur) * fox_clampf(6.0f * dt, 0.0f, 1.0f);
+  if (cur < 0.0f) cur = 0.0f;
+
+  vec3 np = a->pos;
+  np.x += fwd_x * cur * dt;
+  if (kind_blocked(w, np, hw, hgt)) {
+    /* try the step-up first: a one-block lip is a hop, not a wall */
+    vec3 up = v3(np.x, a->pos.y + 1.0f, a->pos.z);
+    if (a->on_ground && !kind_blocked(w, up, hw, hgt)) {
+      np = up;
+    } else {
+      np.x = a->pos.x;
+      cur *= 0.35f;
+      a->heading = wrap_yaw(a->heading + 2.1f);
+    }
+  }
+  np.z += fwd_z * cur * dt;
+  if (kind_blocked(w, np, hw, hgt)) {
+    vec3 up = v3(a->pos.x, a->pos.y + 1.0f, np.z);
+    if (a->on_ground && !kind_blocked(w, up, hw, hgt)) {
+      np = up;
+    } else {
+      np.z = a->pos.z;
+      cur *= 0.35f;
+      a->heading = wrap_yaw(a->heading - 2.1f);
+    }
+  }
+
+  /* --- gravity, then snap to the top solid block under the feet --- */
+  a->vy -= A_GRAVITY * dt;
+  if (a->vy < -A_MAX_FALL) a->vy = -A_MAX_FALL;
+  np.y += a->vy * dt;
+  int bx = (int)floorf(np.x), bz = (int)floorf(np.z);
+  int floor_y = stand_top_below(w, bx, bz, fox_clampi((int)floorf(np.y + hgt), 1, w->height - 1));
+  float ground = (floor_y >= 0) ? (float)(floor_y + 1) : -8.0f;
+  if (np.y <= ground) {
+    np.y = ground; /* snapped onto the surface: no bounce, no jitter */
+    a->vy = 0.0f;
+    a->on_ground = true;
+  } else {
+    a->on_ground = false;
+    if (kind_blocked(w, np, hw, hgt)) {
+      /* the player dropped a block into the box: sit on top of it */
+      vec3 lift = v3(np.x, (float)(floor_y + 1), np.z);
+      np.y = kind_blocked(w, lift, hw, hgt) ? a->pos.y : lift.y;
+      a->vy = 0.0f;
+    }
+  }
+
+  /* stay inside the world box so nothing can walk out of the map */
+  np.x = fox_clampf(np.x, hw + 0.05f, (float)w->spec->sx - hw - 0.05f);
+  np.z = fox_clampf(np.z, hw + 0.05f, (float)w->spec->sz - hw - 0.05f);
+
+  a->prev = a->pos;
+  a->pos = np;
+  a->speed01 = fox_clampf(cur / fox_maxf(0.2f, k->walk), 0.0f, 1.6f);
+  a->phase += cur * dt * k->stride;
+  if (a->phase > 1000.0f) a->phase -= 1000.0f;
+}
+
+/* ------------------------------------------------------------------ pool */
+
+void herd_init(Herd *h, const World *w) {
+  memset(h, 0, sizeof(*h));
+  /* One seed per world: the same map always grows the same herds. */
+  rng_seed(&h->rng, ((uint64_t)w->seed << 17) ^ 0x5a17c9e35b1u);
+}
+
+static bool herd_chunk_loaded(const Herd *h, const World *w, const Animal *a) {
+  (void)h;
+  return world_chunk_ready(w, (int)a->pos.x / CHUNK_XZ, (int)a->pos.z / CHUNK_XZ);
+}
+
+void herd_update(Herd *h, const World *w, const Player *p, float dt) {
+  /* Fixed step keeps the gravity term exact; game_frame runs at 60 Hz and a
+   * straggling frame simply costs one extra pass. */
+  static float carry = 0.0f;
+  carry += fox_clampf(dt, 0.0f, 0.25f);
+  const float step = 1.0f / 60.0f;
+  int guard = 0;
+  while (carry >= step && guard < 4) {
+    for (int i = 0; i < MAX_ANIMALS; ++i) {
+      Animal *a = &h->list[i];
+      if (!a->active) continue;
+      animal_update(h, w, p, a, step);
+    }
+    carry -= step;
+    guard++;
+  }
+  if (guard >= 4) carry = 0.0f;
+
+  /* --- spawn / despawn probes, rate limited: never a world scan --- */
+  h->t_since_check += dt;
+  int probes = 0;
+  while (h->t_since_check >= A_CHECK_PERIOD && probes < 2) {
+    h->t_since_check -= A_CHECK_PERIOD;
+    probes++;
+
+    /* count and retire first, so the top-up knows the real load */
+    bool did_release = false;
+    for (int i = 0; i < MAX_ANIMALS; ++i) {
+      Animal *a = &h->list[i];
+      if (!a->active) continue;
+      float dx = a->pos.x - p->pos.x, dz = a->pos.z - p->pos.z;
+      bool too_far = (dx * dx + dz * dz) > A_DESPAWN_D * A_DESPAWN_D;
+      if (too_far || !herd_chunk_loaded(h, w, a) || a->pos.y < 0.0f) {
+        a->active = false;
+        h->despawns++;
+        did_release = true;
+        break; /* one release per probe keeps the work flat */
+      }
+    }
+
+    int live = herd_live(h);
+    if (live < MAX_ANIMALS && (h->spawn_cool <= 0 || live < A_MIN_LIVE)) {
+      if (herd_try_spawn(h, w, p)) h->spawn_cool = did_release ? 1 : 2;
+      else if (h->spawn_cool > 0) h->spawn_cool--;
+    } else if (h->spawn_cool > 0) {
+      h->spawn_cool--;
+    }
+  }
+}
+
+int herd_live(const Herd *h) {
+  int n = 0;
+  for (int i = 0; i < MAX_ANIMALS; ++i)
+    if (h->list[i].active) n++;
+  return n;
+}
+
+/* ------------------------------------------------------------------ submit */
+
+int herd_submit(Herd *h, const World *w, Renderer *r, float alpha) {
+  BoxInst tmp[RIG_MAX_BOXES];
+  int boxes = 0;
+  (void)w;
+  for (int i = 0; i < MAX_ANIMALS; ++i) {
+    Animal *a = &h->list[i];
+    if (!a->active) continue;
+    /* interpolate the previous sim step into this frame for smooth motion */
+    vec3 pos = v3(fox_lerp(a->prev.x, a->pos.x, alpha), fox_lerp(a->prev.y, a->pos.y, alpha),
+                  fox_lerp(a->prev.z, a->pos.z, alpha));
+    float yaw = wrap_yaw(a->prev_yaw + wrap_yaw(a->yaw - a->prev_yaw) * alpha);
+    int nb = rig_animal(tmp, RIG_MAX_BOXES, a->species, pos, yaw, a->phase, a->speed01,
+                        a->head_pitch, a->scale);
+    for (int b = 0; b < nb; ++b) {
+      if (!renderer_box(r, &tmp[b])) return boxes; /* batch full: stop cleanly */
+      boxes++;
+    }
+  }
+  return boxes;
+}
