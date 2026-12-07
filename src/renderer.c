@@ -346,6 +346,95 @@ static void draw_screen_quad(Renderer *r, int tile, float cx, float cy, float hw
   glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, (const void *)0);
 }
 
+/* Stars used to be one texture quad stretched over the whole screen, which glued
+   them to the glass: panning the camera left the sky standing still while the sun
+   and moon moved. This projects a fixed dome of directions through the real view
+   matrix instead, so the stars swing overhead with the world, and batches every
+   visible star into a single draw. */
+#define STAR_COUNT 110
+static void draw_star_dome(Renderer *r, const mat4 *vp, const Camera *cam, float day, float alpha) {
+  static vec3 dir[STAR_COUNT];
+  static float bright[STAR_COUNT];
+  static bool built = false;
+  if (!built) {
+    FoxRng rng;
+    rng_seed(&rng, 0x572A5ull);
+    for (int i = 0; i < STAR_COUNT; ++i) {
+      /* uniform over the upper hemisphere: sqrt keeps the dots off the pole.
+         Clamping a full-sphere sample instead piles every star into a ring at
+         the horizon, which reads as a smear, not a sky. */
+      float u = sqrtf(rng_float(&rng)); /* height above horizon, [0,1] */
+      float th = rng_float(&rng) * 6.2831853f;
+      float s = sqrtf(fox_maxf(0.0f, 1.0f - u * u));
+      dir[i] = v3(s * cosf(th), fox_maxf(0.05f, u), s * sinf(th));
+      bright[i] = 0.55f + 0.45f * rng_float(&rng);
+    }
+    built = true;
+  }
+
+  /* the dome turns with the night, matching the sun and moon arc */
+  float ang = day * 6.2831853f;
+  float ca = cosf(ang), sa = sinf(ang);
+
+  /* Every star is the centre texel of the solid white tile. (The very first
+     atlas pixel is the red tile, so 0.5/ATLAS_PX would paint red stars.) */
+  float wu0, wv0, wu1, wv1;
+  atlas_tile_uv(TL_WHITE, &wu0, &wv0, &wu1, &wv1);
+  const float tu = (wu0 + wu1) * 0.5f, tv = (wv0 + wv1) * 0.5f;
+
+  QuadVertex q[STAR_COUNT * 6];
+  int n = 0;
+  for (int i = 0; i < STAR_COUNT; ++i) {
+    /* rotate around x so east keeps east and the sky rises in the east */
+    vec3 d = v3(dir[i].x, dir[i].y * ca - dir[i].z * sa, dir[i].y * sa + dir[i].z * ca);
+    vec3 p = v3ma(cam->eye, d, 120.0f);
+    float clip_x = vp->m[0] * p.x + vp->m[4] * p.y + vp->m[8] * p.z + vp->m[12];
+    float clip_y = vp->m[1] * p.x + vp->m[5] * p.y + vp->m[9] * p.z + vp->m[13];
+    float clip_w = vp->m[3] * p.x + vp->m[7] * p.y + vp->m[11] * p.z + vp->m[15];
+    if (clip_w <= 0.0f) continue;
+    float nx = clip_x / clip_w, ny = clip_y / clip_w;
+    if (nx < -1.2f || nx > 1.2f || ny < -1.2f || ny > 1.2f) continue;
+
+    /* a star is one or two pixels; scale the quad in NDC by the viewport */
+    float px = 0.006f * bright[i];
+    float hw = px / fox_maxf(0.2f, cam->aspect), hh = px;
+    float a = alpha * bright[i];
+    static const float dxs[4] = {-1, 1, 1, -1};
+    static const float dys[4] = {-1, -1, 1, 1};
+    static const int order[6] = {0, 1, 2, 0, 2, 3};
+    for (int k = 0; k < 6; ++k) {
+      int c = order[k];
+      QuadVertex *mv = &q[n++];
+      mv->x = nx + dxs[c] * hw;
+      mv->y = ny + dys[c] * hh;
+      mv->z = 0.0f;
+      mv->u = tu;
+      mv->v = tv;
+      mv->shade = 1.0f;
+      mv->r = mv->g = mv->b = 1.0f;
+      mv->a = a;
+    }
+  }
+  if (!n) return;
+
+  glUseProgram(r->prog);
+  glBindTexture(GL_TEXTURE_2D, r->atlas);
+  glUniform1i(r->u_tex, 0);
+  /* Stars are lights in the sky, not surfaces: shade them by full brightness or
+     the night's own uLight dims them into invisibility. */
+  glUniform1f(r->u_light, 1.0f);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  mat4 ndc;
+  m4_identity(&ndc);
+  glUniformMatrix4fv(r->u_mvp, 1, GL_FALSE, ndc.m);
+  glUniform3f(r->u_origin, 0.0f, 0.0f, 0.0f);
+  glBindBuffer(GL_ARRAY_BUFFER, r->quad_vbo);
+  glBufferData(GL_ARRAY_BUFFER, n * sizeof(QuadVertex), q, GL_DYNAMIC_DRAW);
+  bind_quad_attrs(r);
+  glDrawArrays(GL_TRIANGLES, 0, n);
+}
+
 /* ------------------------------------------------------------------- world */
 
 int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sky *sky) {
@@ -388,9 +477,7 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
   draw_screen_quad(r, TL_SKY_DAY, 0, 0, 1, 1, 1, 1, 1, dayness);
   if (dayness < 0.98f) {
     float star_a = (1.0f - dayness);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-  draw_screen_quad(r, TL_STARS, 0, 0, 1, 1, 1, 1, 1, star_a * star_a);
+    draw_star_dome(r, &vp, cam, sky ? sky->day : 0.25f, star_a * star_a);
   }
   /* sun and moon ride the same arc */
   for (int body = 0; body < 2; ++body) {
@@ -627,8 +714,12 @@ int renderer_draw_highlight(Renderer *r, const mat4 *mvp, const vec3 *eye, const
       mv->x = p.x;
       mv->y = p.y;
       mv->z = p.z;
-      mv->u = 0.5f / (float)ATLAS_PX; /* the white texel of the atlas */
-      mv->v = 0.5f / (float)ATLAS_PX;
+      /* the centre texel of the solid white tile (atlas pixel 0 is the red
+         tile, so the old 0.5/ATLAS_PX shortcut read red, not white) */
+      float hu0, hv0, hu1, hv1;
+      atlas_tile_uv(TL_WHITE, &hu0, &hv0, &hu1, &hv1);
+      mv->u = (hu0 + hu1) * 0.5f;
+      mv->v = (hv0 + hv1) * 0.5f;
       mv->shade = 1.0f;
       mv->r = mv->g = mv->b = 0.02f;
       mv->a = 0.55f;

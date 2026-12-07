@@ -37,6 +37,8 @@ typedef struct {
   bool pos_set;
   float lx, ly, lz;
   bool look_set;
+  float hour;         /* 0..24, sets the starting time of day */
+  bool hour_set;
 } Options;
 
 static void usage(const char *argv0) {
@@ -51,6 +53,7 @@ static void usage(const char *argv0) {
          "  --cam yaw,pitch,rise   override the starting view (degrees, blocks)\n"
          "  --pos x,y,z            start at an exact position (debug shots)\n"
          "  --look-at x,y,z        turn the camera toward a point\n"
+         "  --hour H               start at this time of day, 0..24 (debug shots)\n"
          "  --third                start in third person\n"
          "  --savedir DIR          config, saves and screenshots (default: current directory)\n"
          "  --continue             skip the title and load the saved game\n"
@@ -113,6 +116,10 @@ static bool parse_args(int argc, char **argv, Options *o) {
       i++;
     } else if (!strcmp(a, "--look-at") && nxt) {
       if (sscanf(nxt, "%f,%f,%f", &o->lx, &o->ly, &o->lz) == 3) o->look_set = true;
+      i++;
+    } else if (!strcmp(a, "--hour") && nxt) {
+      o->hour = (float)atof(nxt);
+      o->hour_set = true;
       i++;
     } else if (!strcmp(a, "--make-config")) o->write_config = true;
     else if (!strcmp(a, "--verbose")) o->verbose = true;
@@ -248,6 +255,7 @@ int main(int argc, char **argv) {
     game.player.yaw = atan2f(-d.x, -d.z);
     game.player.pitch = atan2f(d.y, hl);
   }
+  if (opt.hour_set) game.time_of_day = fox_clampf(opt.hour / 24.0f, 0.0f, 0.999f);
 
   /* --third lets a headless shot show how the model sits in frame. */
   game.player.third_person = opt.third;
