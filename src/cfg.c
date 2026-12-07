@@ -85,8 +85,8 @@ void cfg_defaults(Config *c) {
   c->swap_sticks = false;
   c->dpad_look = false;
   c->fov_deg = 72.0f;
-  c->third_dist = 2.9f;
-  c->third_height = 1.5f;
+  c->third_dist = 2.6f;
+  c->third_height = 0.5f;
   c->preset = WP_MEDIUM;
   c->seed = 20231218u;
   c->fps_cap = 60;
@@ -220,8 +220,8 @@ bool cfg_write_template(const char *path) {
       "dpad_look = 0\n"
       "\n"
       "fov = 72\n"
-      "third_dist = 2.9\n"
-      "third_height = 1.5\n"
+      "third_dist = 2.6\n"
+      "third_height = 0.5\n"
       "\n"
       "# world = small | medium | large   (new worlds only, saved worlds keep their size)\n"
       "world = medium\n"

@@ -76,9 +76,10 @@ typedef struct Renderer {
 } Renderer;
 
 void sky_update(Sky *s, float day, bool enabled);
-void camera_from_player(Camera *cam, const vec3 player_feet, float yaw, float pitch,
-                        bool third_person, float orbit_dist, float orbit_height,
-                        const World *w, float aspect);
+/* `eye` is the player's own eye (player_eye). Third person orbits behind it, and the
+ * eye line stays put so what the crosshair marks does not jump between views. */
+void camera_from_player(Camera *cam, const vec3 eye, float yaw, float pitch, bool third_person,
+                        float orbit_dist, float orbit_height, const World *w, float aspect);
 
 bool renderer_init(Renderer *r, const World *w);
 void renderer_free(Renderer *r);

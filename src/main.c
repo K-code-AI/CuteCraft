@@ -30,6 +30,7 @@ typedef struct {
   bool cont;         /* jump straight into the saved game */
   bool test_save;    /* scripted save/load check, no input needed */
   bool test_fx;      /* scripted block break, to see the chips */
+  bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
   bool cam_set;
 } Options;
@@ -44,6 +45,7 @@ static void usage(const char *argv0) {
          "  --world small|medium|large\n"
          "  --seed N\n"
          "  --cam yaw,pitch,rise   override the starting view (degrees, blocks)\n"
+         "  --third                start in third person\n"
          "  --savedir DIR          config, saves and screenshots (default: current directory)\n"
          "  --continue             skip the title and load the saved game\n"
          "  --show-title           force the title screen even with --world or --headless\n"
@@ -59,6 +61,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
   o->height = 480;
   o->fullscreen = false;
   o->headless = false;
+  o->third = false;
   o->frames = 0;
   o->shot[0] = '\0';
   o->seed = 0;
@@ -95,6 +98,8 @@ static bool parse_args(int argc, char **argv, Options *o) {
         o->cam_set = true;
       }
       i++;
+    } else if (!strcmp(a, "--third")) {
+      o->third = true;
     } else if (!strcmp(a, "--make-config")) o->write_config = true;
     else if (!strcmp(a, "--verbose")) o->verbose = true;
     else if (!strcmp(a, "--show-title")) o->show_title = true;
@@ -214,6 +219,9 @@ int main(int argc, char **argv) {
     game.player.pitch = opt.cam_pitch;
     game.player.flying = true;
   }
+
+  /* --third lets a headless shot show how the model sits in frame. */
+  game.player.third_person = opt.third;
 
   if (!opt.headless && !input_has_controller() && game.state == FOX_PLAY)
     input_set_mouse_capture(true);

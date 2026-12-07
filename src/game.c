@@ -490,6 +490,14 @@ static bool menu_frame(Game *g, const Intent *in) {
   }
 }
 
+/* One place builds the camera, so the voxel the crosshair sits on, the voxel a
+ * button breaks and the outline on screen all come off the same ray. */
+static void game_camera(Game *g) {
+  float aspect = (float)g->screen_w / fox_maxf(1.0f, (float)g->screen_h);
+  camera_from_player(&g->cam, player_eye(&g->player), g->player.yaw, g->player.pitch,
+                     g->player.third_person, cfg.third_dist, cfg.third_height, &g->world, aspect);
+}
+
 void game_frame(Game *g, const Intent *in, float dt) {
   g->elapsed += dt;
 
@@ -511,6 +519,26 @@ void game_frame(Game *g, const Intent *in, float dt) {
 
   bool grounded_before = g->player.on_ground;
   player_update(&g->player, &g->world, in, dt);
+  /* Aiming runs from the camera, not from the fox's eye: in third person the two are
+     a few blocks apart and the outline would land beside the crosshair. The ray is
+     only lengthened by that gap, so a reach is still an arm's reach from the body. */
+  game_camera(g);
+  {
+    vec3 eye = player_eye(&g->player);
+    vec3 dir = m4_dir(g->cam.yaw, g->cam.pitch);
+    player_update_target_view(&g->player, &g->world, g->cam.eye, dir,
+                              P_REACH + v3len(v3sub(g->cam.eye, eye)));
+    if (fox_log_verbose()) {
+      /* Once a second, so a log taken off the handheld says what the crosshair holds. */
+      static double aim_next = 0.0;
+      if (g->elapsed >= aim_next) {
+        aim_next = g->elapsed + 1.0;
+        fox_log("aim: cam %.2f %.2f %.2f -> %s %d %d %d", g->cam.eye.x, g->cam.eye.y, g->cam.eye.z,
+                g->player.has_target ? "voxel" : "nothing", g->player.tx, g->player.ty,
+                g->player.tz);
+      }
+    }
+  }
   if (in->press[ACT_JUMP] && grounded_before && !g->player.flying) sound_play(&g->snd, SFX_JUMP);
   body_sounds(g, dt);
   interact(g, in);
@@ -750,9 +778,8 @@ void game_draw(Game *g) {
   }
 
   Camera cam;
-  camera_from_player(&cam, g->player.pos, g->player.yaw, g->player.pitch, g->player.third_person,
-                     cfg.third_dist, cfg.third_height, &g->world,
-                     (float)g->screen_w / fox_maxf(1.0f, (float)g->screen_h));
+  game_camera(g);
+  cam = g->cam;
 
   const vec3 *fc = &g->sky.fog_color;
   glClearColor(fc->x, fc->y, fc->z, 1.0f);
@@ -787,7 +814,9 @@ void game_draw(Game *g) {
      twelve edges then straddle the eye and interpolate into a long spike across
      the screen, and a block you are inside of is not worth marking anyway. */
   if (g->player.has_target && g->state == FOX_PLAY) {
-    vec3 eye = player_eye(&g->player);
+    /* The eye that matters is the camera's: in third person it is a few blocks
+       behind the fox, and that is the end the edges straddle. */
+    vec3 eye = cam.eye;
     float dx = (float)g->player.tx + 0.5f - eye.x;
     float dy = (float)g->player.ty + 0.5f - eye.y;
     float dz = (float)g->player.tz + 0.5f - eye.z;

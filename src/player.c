@@ -64,12 +64,13 @@ void player_hotbar_give(Player *p, Block b) {
   p->hotbar[p->sel] = (int)b;
 }
 
-void player_update_target(Player *p, const World *w) {
-  vec3 eye = player_eye(p);
-  vec3 dir = player_look(p);
+/* The ray the cursor actually travels along. In first person that is the eye; in
+ * third person the camera sits behind the fox, and a ray started at the eye would
+ * mark a block off to the side of the crosshair you are aiming with. */
+void player_update_target_view(Player *p, const World *w, vec3 origin, vec3 dir, float reach) {
   vec3 hit, n;
   int bx, by, bz, nx, ny, nz;
-  Block b = world_raycast_target(w, eye, dir, P_REACH, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz);
+  Block b = world_raycast_target(w, origin, dir, reach, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz);
   p->has_target = (b != BLK_AIR);
   p->target = b;
   p->tx = bx;
@@ -78,6 +79,10 @@ void player_update_target(Player *p, const World *w) {
   p->nx = nx;
   p->ny = ny;
   p->nz = nz;
+}
+
+void player_update_target(Player *p, const World *w) {
+  player_update_target_view(p, w, player_eye(p), player_look(p), P_REACH);
 }
 
 static bool try_step_up(Player *p, const World *w, float nx, float nz) {

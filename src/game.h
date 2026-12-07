@@ -56,6 +56,7 @@ typedef struct {
   double elapsed;
   float sim_alpha; /* how far this render is into the last sim step */
   int screen_w, screen_h;
+  Camera cam; /* last camera built, so picking and drawing share one ray */
 
   int fps;
   float fps_acc;

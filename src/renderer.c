@@ -84,7 +84,7 @@ void sky_update(Sky *s, float day, bool enabled) {
   s->fog_density = 1.0f / (95.0f * 95.0f);
 }
 
-void camera_from_player(Camera *cam, const vec3 feet, float yaw, float pitch, bool third_person,
+void camera_from_player(Camera *cam, const vec3 head, float yaw, float pitch, bool third_person,
                         float orbit_dist, float orbit_height, const World *w, float aspect) {
   cam->fov_deg = cfg.fov_deg;
   cam->yaw = yaw;
@@ -94,7 +94,6 @@ void camera_from_player(Camera *cam, const vec3 feet, float yaw, float pitch, bo
   cam->far_p = 260.0f;
   cam->third_person = third_person;
 
-  vec3 head = v3(feet.x, feet.y + 1.18f, feet.z);
   if (!third_person) {
     cam->eye = head;
     cam->focus = v3add(head, m4_dir(yaw, pitch));
