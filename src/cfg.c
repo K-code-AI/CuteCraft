@@ -61,6 +61,23 @@ WorldPreset world_preset_by_name(const char *name, WorldPreset fallback) {
   return fallback;
 }
 
+static const char *const k_flee_names[FLEE_COUNT] = {"always", "standing", "never"};
+
+const char *flee_name(FleePolicy p) {
+  return (p >= 0 && p < FLEE_COUNT) ? k_flee_names[p] : "?";
+}
+
+FleePolicy flee_by_name(const char *name, FleePolicy fallback) {
+  /* "not crouching" is how the Settings page words the middle row, and someone
+     editing the file by hand will reach for that before they reach for the word
+     we picked. Both mean the same thing, so both work. */
+  if (!strcasecmp(name, "not_crouching") || !strcasecmp(name, "when standing"))
+    return FLEE_WHEN_STANDING;
+  for (int i = 0; i < FLEE_COUNT; ++i)
+    if (strcasecmp(name, k_flee_names[i]) == 0) return (FleePolicy)i;
+  return fallback;
+}
+
 static const char *const k_action_names[ACT_COUNT] = {
     "jump", "sneak", "break", "place", "fly", "view", "prev", "next", "menu", "help", "quit",
 };
@@ -125,6 +142,8 @@ void cfg_defaults(Config *c) {
   c->third_height = 0.5f;
   c->preset = WP_MEDIUM;
   c->seed = 20231218u;
+  c->animal_limit = ANIMAL_LIMIT_DEFAULT;
+  c->animals_flee = FLEE_WHEN_STANDING;
   c->fps_cap = 60;
   c->render_scale_pct = 100;
   c->view_dist = 0;
@@ -223,6 +242,10 @@ bool cfg_load(Config *c, const char *path) {
     else if (!strcmp(key, "third_height")) c->third_height = (float)atof(val);
     else if (!strcmp(key, "world")) c->preset = world_preset_by_name(val, c->preset);
     else if (!strcmp(key, "seed")) c->seed = (uint32_t)strtoul(val, NULL, 10);
+    else if (!strcmp(key, "animals"))
+      c->animal_limit = fox_clampi(atoi(val), ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
+    else if (!strcmp(key, "animals_flee"))
+      c->animals_flee = flee_by_name(val, c->animals_flee);
     else if (!strcmp(key, "fps_cap")) c->fps_cap = fox_clampi(atoi(val), 0, 240);
     else if (!strcmp(key, "render_scale")) c->render_scale_pct = fox_clampi(atoi(val), 40, 100);
     else if (!strcmp(key, "view_distance")) c->view_dist = fox_clampi(atoi(val), 0, 256);
@@ -262,6 +285,12 @@ bool cfg_write_template(const char *path) {
       "# world = small | medium | large   (new worlds only, saved worlds keep their size)\n"
       "world = medium\n"
       "seed = 20231218\n"
+      "\n"
+      "# animals = how many creatures the world keeps near you, 0 to 20. 0 is an empty world.\n"
+      "# animals_flee = always | standing | never.  standing means crouch and they let you walk\n"
+      "# up to them to look.\n"
+      "animals = 14\n"
+      "animals_flee = standing\n"
       "\n"
       "# fps_cap 0 = uncapped. render_scale 50 renders at half resolution and upscales.\n"
       "# view_distance 0 = use the preset default.\n"

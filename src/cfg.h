@@ -50,6 +50,27 @@ void world_spec_clamp_custom(int *sx, int *sy, int *sz);
 void world_spec_set_custom(int sx, int sy, int sz);
 void world_spec_custom(int *sx, int *sy, int *sz);
 
+/* How willing the herd is to run. Crouching is how you walk up to something and
+ * look at it, so the middle row is the default: creep up crouched and the deer
+ * lets you close, stand up and it remembers what you are. */
+typedef enum {
+  FLEE_ALWAYS = 0,
+  FLEE_WHEN_STANDING, /* a crouched player is not a threat */
+  FLEE_NEVER,
+  FLEE_COUNT
+} FleePolicy;
+
+const char *flee_name(FleePolicy p);
+FleePolicy flee_by_name(const char *name, FleePolicy fallback);
+
+/* Herd size. ANIMAL_POOL is the array the creatures live in - the part that costs
+ * memory and boxes per frame - so it is also the top of the range the Settings page
+ * offers. Zero is a real choice: a world to build in with nothing wandering in it. */
+#define ANIMAL_POOL 20
+#define ANIMAL_LIMIT_MIN 0
+#define ANIMAL_LIMIT_MAX ANIMAL_POOL
+#define ANIMAL_LIMIT_DEFAULT 14
+
 /* Discrete player actions. Analog stick axes are handled separately. */
 typedef enum {
   ACT_JUMP = 0,
@@ -90,6 +111,8 @@ typedef struct {
   /* world */
   WorldPreset preset;
   uint32_t seed;
+  int animal_limit;    /* live creatures kept near the player; 0 means an empty world */
+  FleePolicy animals_flee;
 
   /* performance */
   int fps_cap;

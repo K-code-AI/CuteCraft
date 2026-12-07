@@ -7,6 +7,7 @@
  */
 #include "animals.h"
 #include "atlas.h"
+#include "cfg.h"
 #include "util.h"
 
 #include <math.h>
@@ -26,7 +27,6 @@
 #define A_HEAD_ROOM 2     /* clear blocks needed above the surface           */
 #define A_PROBE_D 0.55f   /* how far ahead of the nose a block is tested     */
 #define A_CHECK_PERIOD (1.0f / 30.0f) /* two spawn/despawn probes per second */
-#define A_MIN_LIVE 6      /* below this we try harder to place an animal     */
 
 /* How often each species shows up: rabbits and chickens everywhere, deer rare. */
 typedef struct {
@@ -122,7 +122,7 @@ static const Species k_species_bag[12] = {
 /* ------------------------------------------------------------------- spawn */
 
 static Animal *herd_free_slot(Herd *h) {
-  for (int i = 0; i < MAX_ANIMALS; ++i)
+  for (int i = 0; i < ANIMAL_POOL; ++i)
     if (!h->list[i].active) return &h->list[i];
   return NULL;
 }
@@ -163,7 +163,7 @@ static bool herd_try_spawn(Herd *h, const World *w, const Player *p) {
   /* never drop one on top of the player or another animal */
   float dxp = feet.x - p->pos.x, dzp = feet.z - p->pos.z;
   if (dxp * dxp + dzp * dzp < A_MIN_SPAWN_D * A_MIN_SPAWN_D) return false;
-  for (int i = 0; i < MAX_ANIMALS; ++i) {
+  for (int i = 0; i < ANIMAL_POOL; ++i) {
     if (!h->list[i].active) continue;
     float dx = h->list[i].pos.x - feet.x, dz = h->list[i].pos.z - feet.z;
     if (dx * dx + dz * dz < A_MIN_GAP * A_MIN_GAP) return false;
@@ -224,10 +224,18 @@ static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, f
 
   /* --- state machine --- */
   a->state_t -= dt;
+  /* Whether this player counts as a threat at all. Crouching is how you walk up to
+     a deer to look at it, so the default says a crouched player is not one; the
+     Settings page has Always and Never for the people who want it either way.
+     Nothing else about the animal changes - it still wanders and grazes, it just
+     does not decide your presence is worth a sprint. */
+  bool shy = (h->flee_policy == FLEE_ALWAYS) ||
+             (h->flee_policy == FLEE_WHEN_STANDING && !p->sneak);
   float dxp = p->pos.x - a->pos.x, dzp = p->pos.z - a->pos.z;
   float dp2 = dxp * dxp + dzp * dzp;
-  bool close_now = dp2 < A_FLEE_NEAR * A_FLEE_NEAR;
-  bool still_spooked = dp2 < A_FLEE_HYST * A_FLEE_HYST && a->state == ASTATE_FLEE;
+  bool close_now = shy && dp2 < A_FLEE_NEAR * A_FLEE_NEAR;
+  bool still_spooked =
+      shy && dp2 < A_FLEE_HYST * A_FLEE_HYST && a->state == ASTATE_FLEE;
 
   if (close_now || still_spooked) {
     if (a->state != ASTATE_FLEE) a->state_t = A_FLEE_TIME;
@@ -358,6 +366,10 @@ void herd_init(Herd *h, const World *w) {
   memset(h, 0, sizeof(*h));
   /* One seed per world: the same map always grows the same herds. */
   rng_seed(&h->rng, ((uint64_t)w->seed << 17) ^ 0x5a17c9e35b1u);
+  /* Sensible starting point for a herd nobody has configured yet; the game loop
+     overwrites both from the Settings page every frame. */
+  h->limit = ANIMAL_LIMIT_DEFAULT;
+  h->flee_policy = FLEE_WHEN_STANDING;
 }
 
 static bool herd_chunk_loaded(const Herd *h, const World *w, const Animal *a) {
@@ -374,7 +386,7 @@ void herd_update(Herd *h, const World *w, const Player *p, float dt) {
   const float step = 1.0f / 60.0f;
   int guard = 0;
   for (;;) {
-    for (int i = 0; i < MAX_ANIMALS; ++i) {
+    for (int i = 0; i < ANIMAL_POOL; ++i) {
       Animal *a = &h->list[i];
       if (!a->active) continue;
       animal_update(h, w, p, a, step);
@@ -393,7 +405,7 @@ void herd_update(Herd *h, const World *w, const Player *p, float dt) {
 
     /* count and retire first, so the top-up knows the real load */
     bool did_release = false;
-    for (int i = 0; i < MAX_ANIMALS; ++i) {
+    for (int i = 0; i < ANIMAL_POOL; ++i) {
       Animal *a = &h->list[i];
       if (!a->active) continue;
       float dx = a->pos.x - p->pos.x, dz = a->pos.z - p->pos.z;
@@ -407,7 +419,30 @@ void herd_update(Herd *h, const World *w, const Player *p, float dt) {
     }
 
     int live = herd_live(h);
-    if (live < MAX_ANIMALS && (h->spawn_cool <= 0 || live < A_MIN_LIVE)) {
+    /* The cap is the whole point of the Settings row: nothing spawns above it, and
+     * lowering it mid-game releases the extras, farthest first, so the change is
+     * visible on the next probe rather than after a walk. */
+    int cap = fox_clampi(h->limit, ANIMAL_LIMIT_MIN, ANIMAL_POOL);
+    if (live > cap) {
+      int worst = -1;
+      float worst_d2 = -1.0f;
+      for (int i = 0; i < ANIMAL_POOL; ++i) {
+        Animal *a = &h->list[i];
+        if (!a->active) continue;
+        float dx = a->pos.x - p->pos.x, dz = a->pos.z - p->pos.z;
+        float d2 = dx * dx + dz * dz;
+        if (d2 > worst_d2) {
+          worst_d2 = d2;
+          worst = i;
+        }
+      }
+      if (worst >= 0) {
+        h->list[worst].active = false;
+        h->despawns++;
+      }
+      live--;
+    }
+    if (live < cap && (h->spawn_cool <= 0 || live < cap / 2)) {
       if (herd_try_spawn(h, w, p)) h->spawn_cool = did_release ? 1 : 2;
       else if (h->spawn_cool > 0) h->spawn_cool--;
     } else if (h->spawn_cool > 0) {
@@ -418,7 +453,7 @@ void herd_update(Herd *h, const World *w, const Player *p, float dt) {
 
 int herd_live(const Herd *h) {
   int n = 0;
-  for (int i = 0; i < MAX_ANIMALS; ++i)
+  for (int i = 0; i < ANIMAL_POOL; ++i)
     if (h->list[i].active) n++;
   return n;
 }
@@ -429,7 +464,7 @@ int herd_submit(Herd *h, const World *w, Renderer *r, float alpha) {
   BoxInst tmp[RIG_MAX_BOXES];
   int boxes = 0;
   (void)w;
-  for (int i = 0; i < MAX_ANIMALS; ++i) {
+  for (int i = 0; i < ANIMAL_POOL; ++i) {
     Animal *a = &h->list[i];
     if (!a->active) continue;
     /* interpolate the previous sim step into this frame for smooth motion */

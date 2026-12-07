@@ -544,6 +544,10 @@ void game_frame(Game *g, const Intent *in, float dt) {
   if (in->press[ACT_JUMP] && grounded_before && !g->player.flying) sound_play(&g->snd, SFX_JUMP);
   body_sounds(g, dt);
   interact(g, in);
+  /* The herd reads its two Settings rows straight off the config every frame, so a
+   * change on the Settings page shows up on the next step instead of after a load. */
+  g->herd.limit = fox_clampi(cfg.animal_limit, ANIMAL_LIMIT_MIN, ANIMAL_POOL);
+  g->herd.flee_policy = cfg.animals_flee;
   herd_update(&g->herd, &g->world, &g->player, dt);
   particles_update(&g->fx, &g->world, dt);
 
