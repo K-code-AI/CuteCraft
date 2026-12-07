@@ -57,16 +57,6 @@ vec3 player_eye(const Player *p) { return v3(p->pos.x, p->pos.y + P_EYE, p->pos.
 
 vec3 player_look(const Player *p) { return m4_dir(p->yaw, p->pitch); }
 
-void player_hotbar_give(Player *p, Block b) {
-  for (int i = 0; i < HOTBAR_SLOTS; ++i) {
-    if (p->hotbar[i] == (int)b) {
-      p->sel = i;
-      return;
-    }
-  }
-  p->hotbar[p->sel] = (int)b;
-}
-
 /* The ray the cursor actually travels along. In first person that is the eye; in
  * third person the camera sits behind the fox, and a ray started at the eye would
  * mark a block off to the side of the crosshair you are aiming with. */

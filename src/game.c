@@ -307,7 +307,8 @@ static void interact(Game *g, const Intent *in) {
     if (p->has_target && p->target != BLK_WATER) {
       Block b = p->target;
       world_set(w, p->tx, p->ty, p->tz, BLK_AIR);
-      player_hotbar_give(p, b);
+      /* The bar is a palette of what you can build with, not a pile of what you
+         have dug: digging leaves your selection exactly where it was. */
       particles_break(&g->fx, v3((float)p->tx, (float)p->ty, (float)p->tz),
                       face_from_normal(p->nx, p->ny, p->nz), b, 12);
       sound_play(&g->snd, SFX_BREAK);

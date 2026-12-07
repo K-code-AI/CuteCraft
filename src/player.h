@@ -47,6 +47,5 @@ void player_update_target(Player *p, const World *w);
 /* Same, from an arbitrary camera ray; third person needs it so the highlighted voxel
  * is the one under the crosshair. `reach` is the ray length in blocks. */
 void player_update_target_view(Player *p, const World *w, vec3 origin, vec3 dir, float reach);
-void player_hotbar_give(Player *p, Block b);
 
 #endif /* FOX_PLAYER_H */
