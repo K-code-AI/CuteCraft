@@ -21,11 +21,17 @@ typedef struct {
 } RigFrame;
 
 static void rf(RigFrame *f, vec3 pos, float yaw, float scale) {
+  /* Rigs are authored facing -z, which is where yaw 0 looks. Headings turn a
+     creature the way m4_dir does - (-sin yaw, -cos yaw) - which is the transpose of
+     the plain rotation used for the part offsets just below and for each box's own
+     spin in renderer_box. Carrying -yaw here keeps all three agreeing, so a
+     creature's nose points where its feet take it instead of mirrored across X. */
+  float ry = -yaw;
   f->o = pos;
   f->s = scale;
-  f->yaw = yaw;
-  f->cs = cosf(yaw);
-  f->sn = sinf(yaw);
+  f->yaw = ry;
+  f->cs = cosf(ry);
+  f->sn = sinf(ry);
 }
 
 static vec3 rp(const RigFrame *f, float x, float y, float z) {
