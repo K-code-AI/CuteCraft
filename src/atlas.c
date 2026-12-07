@@ -251,6 +251,14 @@ static void disc(T t, float cx, float cy, float rad, int r, int g, int b, float 
     }
 }
 
+static void paint_eye(T t) {
+  /* White of the eye with one pupil. The pupil goes dead centre rather than off to
+     one corner like a real eye has it: the box it lands on is seen from every
+     angle as the creature wanders, and an off-centre pupil reads as crossed. */
+  tgrain(t, 236, 234, 232, 4);
+  disc(t, 16.0f, 16.0f, 7.0f, 18, 14, 20, 2.5f);
+}
+
 static void paint_sun(T t) {
   tfill(t, 0, 0, 0, 0);
   disc(t, 15.5f, 15.5f, 14.0f, 255, 240, 190, 8.0f);
@@ -343,6 +351,7 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_MOON; paint_moon(t);
   t.tile = TL_PAW; tgrain(t, 58, 46, 42, 6);
   t.tile = TL_EAR_INNER; tgrain(t, 128, 78, 84, 7);
+  t.tile = TL_EYE; paint_eye(t);
 
 
   glGenTextures(1, out_atlas);

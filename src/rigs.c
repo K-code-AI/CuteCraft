@@ -89,6 +89,29 @@ static float leg_off(float phase, int quarter, float speed01, float reach) {
   return sinf(phase + quarter * 1.5707963f) * reach * speed01;
 }
 
+/* A pair of eyes on the front of a head.
+ *
+ * `face_z` is the authored z of that head's front face. The bead is left with about
+ * a third of its depth proud of that face and the rest buried in the head, so it is
+ * anchored rather than hovering, and it cannot come loose when a rig is scaled.
+ * Three of the four rigs used to carry eyes placed inside the head they belonged to:
+ * the box was there, and the depth test simply never let you see it.
+ *
+ * `tilt` runs the bead through the head pitch, so a grazing deer looks down with its
+ * face and not only its neck. */
+static int push_eyes(BoxInst *out, int n, int max, const RigFrame *f, bool tilt, float pitch,
+                     float face_z, float cy, float reach, float gap) {
+  float cz = face_z + 0.35f * reach;
+  for (int i = 0; i < 2; ++i) {
+    float x = (i == 0) ? gap : -gap;
+    if (tilt)
+      n = push_h(out, n, max, f, pitch, x, cy, cz, reach, reach * 1.15f, reach, TL_EYE);
+    else
+      n = push(out, n, max, f, x, cy, cz, reach, reach * 1.15f, reach, TL_EYE);
+  }
+  return n;
+}
+
 static int rig_fox(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
   int n = 0;
   float sway = sinf(ph * 0.5f) * 0.03f * (0.3f + sp);
@@ -98,6 +121,7 @@ static int rig_fox(BoxInst *out, int max, const RigFrame *f, float ph, float sp,
   n = push_h(out, n, max, f, pitch, 0, 0.62f, -0.30f, 0.125f, 0.115f, 0.115f, TL_FUR_ORANGE);
   n = push_h(out, n, max, f, pitch, 0, 0.575f, -0.45f, 0.05f, 0.042f, 0.08f, TL_FUR_CREAM);
   n = push_h(out, n, max, f, pitch, 0, 0.595f, -0.53f, 0.022f, 0.018f, 0.02f, TL_FUR_BLACK);
+  n = push_eyes(out, n, max, f, true, pitch, -0.415f, 0.655f, 0.026f, 0.062f);
   n = push_h(out, n, max, f, pitch, 0.085f, 0.66f, -0.385f, 0.018f, 0.022f, 0.012f, TL_FUR_BLACK);
   n = push_h(out, n, max, f, pitch, -0.085f, 0.66f, -0.385f, 0.018f, 0.022f, 0.012f, TL_FUR_BLACK);
   n = push_h(out, n, max, f, pitch, 0.075f, 0.78f, -0.25f, 0.042f, 0.075f, 0.018f, TL_FUR_ORANGE);
@@ -126,8 +150,7 @@ static int rig_rabbit(BoxInst *out, int max, const RigFrame *f, float ph, float 
   n = push(out, n, max, f, 0, 0.24f + hop, 0.0f, 0.13f, 0.12f, 0.17f, TL_RABBIT_TAN);
   n = push(out, n, max, f, 0, 0.34f + hop, -0.16f, 0.095f, 0.085f, 0.085f, TL_RABBIT_TAN);
   n = push(out, n, max, f, 0, 0.30f + hop, -0.245f, 0.045f, 0.035f, 0.04f, TL_RABBIT_CREAM);
-  n = push(out, n, max, f, 0.07f, 0.37f + hop, -0.20f, 0.015f, 0.018f, 0.01f, TL_FUR_BLACK);
-  n = push(out, n, max, f, -0.07f, 0.37f + hop, -0.20f, 0.015f, 0.018f, 0.01f, TL_FUR_BLACK);
+  n = push_eyes(out, n, max, f, false, pitch, -0.245f, 0.372f + hop, 0.021f, 0.052f);
   float ear_sw = sinf(ph * 0.7f) * 0.02f;
   n = push(out, n, max, f, 0.045f + ear_sw, 0.52f + hop, -0.14f, 0.028f, 0.11f, 0.015f, TL_RABBIT_TAN);
   n = push(out, n, max, f, -0.045f + ear_sw, 0.52f + hop, -0.14f, 0.028f, 0.11f, 0.015f, TL_RABBIT_TAN);
@@ -149,8 +172,7 @@ static int rig_chicken(BoxInst *out, int max, const RigFrame *f, float ph, float
   n = push(out, n, max, f, 0, 0.36f + bob, -0.14f, 0.085f, 0.085f, 0.09f, TL_CHICK_WHITE);
   n = push(out, n, max, f, 0, 0.46f + bob, -0.14f, 0.05f, 0.035f, 0.03f, TL_CHICK_COMB);
   n = push(out, n, max, f, 0, 0.35f + bob, -0.245f, 0.035f, 0.025f, 0.045f, TL_CHICK_BEAK);
-  n = push(out, n, max, f, 0.06f, 0.39f + bob, -0.19f, 0.015f, 0.017f, 0.01f, TL_FUR_BLACK);
-  n = push(out, n, max, f, -0.06f, 0.39f + bob, -0.19f, 0.015f, 0.017f, 0.01f, TL_FUR_BLACK);
+  n = push_eyes(out, n, max, f, false, pitch, -0.23f, 0.395f + bob, 0.02f, 0.055f);
   float flap = sinf(ph * 3.0f) * 0.06f * sp;
   n = push(out, n, max, f, 0.115f, 0.28f + bob + flap, 0.0f, 0.02f, 0.075f, 0.11f, TL_CHICK_WHITE);
   n = push(out, n, max, f, -0.115f, 0.28f + bob - flap, 0.0f, 0.02f, 0.075f, 0.11f, TL_CHICK_WHITE);
@@ -167,8 +189,7 @@ static int rig_deer(BoxInst *out, int max, const RigFrame *f, float ph, float sp
   n = push(out, n, max, f, 0, 0.74f, 0.02f, 0.14f, 0.08f, 0.34f, TL_DEER_CREAM);
   n = push(out, n, max, f, 0, 1.06f, -0.36f, 0.085f, 0.10f, 0.13f, TL_DEER_BROWN);
   n = push(out, n, max, f, 0, 1.02f, -0.49f, 0.055f, 0.05f, 0.07f, TL_DEER_CREAM);
-  n = push(out, n, max, f, 0.045f, 1.10f, -0.43f, 0.015f, 0.017f, 0.01f, TL_FUR_BLACK);
-  n = push(out, n, max, f, -0.045f, 1.10f, -0.43f, 0.015f, 0.017f, 0.01f, TL_FUR_BLACK);
+  n = push_eyes(out, n, max, f, false, pitch, -0.49f, 1.095f, 0.022f, 0.06f);
   n = push(out, n, max, f, 0.06f, 1.20f, -0.32f, 0.04f, 0.06f, 0.016f, TL_DEER_BROWN);
   n = push(out, n, max, f, -0.06f, 1.20f, -0.32f, 0.04f, 0.06f, 0.016f, TL_DEER_BROWN);
   n = push(out, n, max, f, 0.07f, 1.30f, -0.32f, 0.012f, 0.09f, 0.012f, TL_DEER_CREAM);
