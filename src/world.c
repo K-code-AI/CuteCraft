@@ -132,7 +132,7 @@ void world_deltas_reset(World *w) {
 
 static DeltaSlot *delta_slot(World *w, uint32_t k) {
   DeltaMap *d = &w->deltas;
-  if (!d->slots) return false; /* world_free left the map empty */
+  if (!d->slots) return NULL; /* world_free left the map empty */
   uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
   /* remember the first tombstone so a re-add can reuse it */
   DeltaSlot *hole = NULL;
