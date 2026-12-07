@@ -4,3 +4,4 @@ build/
 *.png
 cutecraft
 cutecraft-asan
+__pycache__/
