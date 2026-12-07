@@ -21,6 +21,7 @@
 #define A_FLEE_HYST 7.0f  /* ...and stay spooked until you are this far away */
 #define A_DESPAWN_D 64.0f /* beyond this from the player a herd member goes  */
 #define A_MIN_SPAWN_D 12.0f
+#define A_MIN_GAP 2.5f    /* herd members will not spawn closer than this */
 #define A_MAX_SPAWN_D 38.0f
 #define A_HEAD_ROOM 2     /* clear blocks needed above the surface           */
 #define A_PROBE_D 0.55f   /* how far ahead of the nose a block is tested     */
@@ -165,7 +166,7 @@ static bool herd_try_spawn(Herd *h, const World *w, const Player *p) {
   for (int i = 0; i < MAX_ANIMALS; ++i) {
     if (!h->list[i].active) continue;
     float dx = h->list[i].pos.x - feet.x, dz = h->list[i].pos.z - feet.z;
-    if (dx * dx + dz * dz < 2.5f) return false;
+    if (dx * dx + dz * dz < A_MIN_GAP * A_MIN_GAP) return false;
   }
 
   memset(a, 0, sizeof(*a));
@@ -286,9 +287,9 @@ static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, f
   if (moving) a->yaw = turn_toward(a->yaw, target_yaw, 3.6f * dt);
 
   /* gentle acceleration so a spooked rabbit winds up rather than teleporting */
-  float cur = a->speed01 * k->walk;
+  float cur = a->speed;
   cur += (want_speed - cur) * fox_clampf(6.0f * dt, 0.0f, 1.0f);
-  if (cur < 0.0f) cur = 0.0f;
+  cur = fox_clampf(cur, 0.0f, k->flee);
 
   vec3 np = a->pos;
   np.x += fwd_x * cur * dt;
@@ -342,6 +343,10 @@ static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, f
 
   a->prev = a->pos;
   a->pos = np;
+  a->speed = cur;
+  /* The rig wants "how walk-like is this", so it is normalised against the
+     walk speed and allowed to saturate: fleeing legs pump harder, they do not
+     stretch past the pose. */
   a->speed01 = fox_clampf(cur / fox_maxf(0.2f, k->walk), 0.0f, 1.6f);
   a->phase += cur * dt * k->stride;
   if (a->phase > 1000.0f) a->phase -= 1000.0f;
@@ -362,21 +367,22 @@ static bool herd_chunk_loaded(const Herd *h, const World *w, const Animal *a) {
 
 void herd_update(Herd *h, const World *w, const Player *p, float dt) {
   /* Fixed step keeps the gravity term exact; game_frame runs at 60 Hz and a
-   * straggling frame simply costs one extra pass. */
-  static float carry = 0.0f;
-  carry += fox_clampf(dt, 0.0f, 0.25f);
+   * straggling frame simply costs one extra pass. The leftover fraction lives
+   * on the herd, not in a static, so a new world does not inherit the old
+   * world's half-finished step. */
+  float carry = h->step_carry + fox_clampf(dt, 0.0f, 0.25f);
   const float step = 1.0f / 60.0f;
   int guard = 0;
-  while (carry >= step && guard < 4) {
+  for (;;) {
     for (int i = 0; i < MAX_ANIMALS; ++i) {
       Animal *a = &h->list[i];
       if (!a->active) continue;
       animal_update(h, w, p, a, step);
     }
     carry -= step;
-    guard++;
+    if (++guard >= 4 || carry < step) break;
   }
-  if (guard >= 4) carry = 0.0f;
+  h->step_carry = (guard >= 4) ? 0.0f : carry;
 
   /* --- spawn / despawn probes, rate limited: never a world scan --- */
   h->t_since_check += dt;

@@ -28,7 +28,8 @@ typedef struct {
   float vy;         /* vertical velocity, blocks/s */
   bool on_ground;
   float phase;
-  float speed01; /* 0..1 of this species' walk speed */
+  float speed;   /* actual ground speed, blocks/s: flee is faster than walk */
+  float speed01; /* 0..1 of this species' walk speed, for the leg animation  */
   float head_pitch;
   AnimalState state;
   float state_t;   /* seconds left in the current state */
@@ -41,6 +42,7 @@ typedef struct {
   Animal list[MAX_ANIMALS];
   FoxRng rng;      /* one stream per world, advanced only on spawn/despawn */
   float t_since_check;
+  float step_carry; /* unfinished fraction of a 1/60 sim step */
   int spawn_cool;  /* frames to wait before the next spawn attempt */
   uint32_t spawns, despawns; /* for the verbose log and the HUD */
 } Herd;
