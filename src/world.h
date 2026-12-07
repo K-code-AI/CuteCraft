@@ -53,15 +53,18 @@ typedef struct Chunk {
 } Chunk;
 
 /* Voxel edits are stored as a sparse log: the base terrain is reproducible
- * from the seed, so a save only has to carry what the player changed. */
+ * from the seed, so a save only has to carry what the player changed. The map
+ * lives on the World, not on the chunks, so an edit survives its chunk being
+ * unloaded and re-generated later. */
 typedef struct {
-  uint32_t key; /* 0 = free slot */
+  uint32_t key; /* 0 = free slot, 0xFFFFFFFF = tombstone */
   uint8_t val;  /* block id */
 } DeltaSlot;
 
 typedef struct {
   DeltaSlot *slots;
   int cap, mask, count;
+  int used; /* occupied + tombstoned slots, what decides a rehash */
 } DeltaMap;
 
 typedef struct World {
@@ -104,10 +107,22 @@ bool world_raycast(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *
 Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit,
                            vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz);
 
-/* Change log, used by save/load. */
+/* Change log, used by save/load. The log holds one entry per voxel the player
+ * changed away from what the generator would produce; putting the generated
+ * block back drops the entry again. world_set keeps it in step, so nothing
+ * outside world.c needs to call these - except load, which fills the log
+ * before any terrain is generated (see world_edits_suppress). */
 void world_deltas_reset(World *w);
 bool world_deltas_put(World *w, int x, int y, int z, Block b);
 bool world_deltas_get(const World *w, int x, int y, int z, Block *out);
+void world_deltas_del(World *w, int x, int y, int z);
+int world_delta_count(const World *w);
+/* Turn off the automatic bookkeeping in world_set while a save is being
+ * replayed. Deltas are applied by hand at generation time instead. */
+void world_edits_suppress(World *w, bool on);
+/* Iterate the log for saving. Call start, then next until it returns false. */
+void world_deltas_iter_start(const World *w, int *cursor);
+bool world_deltas_next(const World *w, int *cursor, int *x, int *y, int *z, Block *b);
 
 /* Highest spawnable, dry spot near the middle of the map. */
 void world_find_spawn(const World *w, float out[3]);

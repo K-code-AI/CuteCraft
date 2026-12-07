@@ -26,6 +26,24 @@ Looking around is the right stick on the pad and the mouse on desktop. D-pad lef
 right are the hotbar by default; set `dpad_look = true` in the config to use the D-pad
 for looking instead, which some players prefer on a small screen.
 
+## Menus
+
+The title screen, the NEW WORLD screen and the pause menu work the same way on both
+devices — no mouse needed:
+
+| | Keyboard | R36S pad |
+| --- | --- | --- |
+| Move cursor | `↑` `↓` | D-pad up / down or left stick |
+| Change value (size, seed) | `←` `→` | D-pad left / right or left stick |
+| Confirm | `Enter` or `Space` | `A` |
+| Back | `Esc` or `Shift` | `B` |
+| Help overlay | `H` | Left stick click |
+
+The title offers NEW WORLD (pick a size and seed) and CONTINUE, which is dimmed until a
+save exists. In the world, `Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP
+and QUIT; quitting from there also saves. The game auto-saves on a clean quit either
+way.
+
 ## Rebinding
 
 Run `foxcraft --make-config` to write a starting `foxcraft.cfg`, then edit it. Actions

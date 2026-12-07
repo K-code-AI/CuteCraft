@@ -7,6 +7,9 @@
 static SDL_GameController *g_pad = NULL;
 static bool g_capture = false;
 
+/* Last frame's cursor input, so menus get edges rather than a held direction. */
+static bool g_nav_up, g_nav_down, g_nav_left, g_nav_right;
+
 static void open_first_pad(void) {
   if (g_pad) return;
   int n = SDL_NumJoysticks();
@@ -159,9 +162,10 @@ bool input_pump(Intent *in) {
 
   /* --- analog --- */
   float mx = 0.0f, mz = 0.0f, lx = 0.0f, ly = 0.0f;
+  float a0 = 0.0f, a1 = 0.0f; /* left stick for the menu cursor */
   if (g_pad) {
-    float a0 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-    float a1 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
+    a0 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
+    a1 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
     float a2 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.0f;
     float a3 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.0f;
     if (cfg.swap_sticks) {
@@ -202,6 +206,31 @@ bool input_pump(Intent *in) {
   in->move_z = fox_clampf(mz, -1.0f, 1.0f);
   in->look_x = lx * cfg.look_sens_x * in->dt;
   in->look_y = ly * cfg.look_sens_y * in->dt;
+
+  /* --- menu cursor: dpad or left stick on the pad, arrows and W/S on keys --- */
+  bool nu = false, nd = false, nl = false, nr = false;
+  if (g_pad) {
+    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_UP)) nu = true;
+    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) nd = true;
+    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) nl = true;
+    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) nr = true;
+    if (a0 <= -0.6f) nl = true;
+    if (a0 >= 0.6f) nr = true;
+    if (a1 >= 0.6f) nu = true; /* a1 is un-inverted left stick Y, up is positive */
+    if (a1 <= -0.6f) nd = true;
+  }
+  if (key_down(SDLK_UP) || key_down('w')) nu = true;
+  if (key_down(SDLK_DOWN) || key_down('s')) nd = true;
+  if (key_down(SDLK_LEFT)) nl = true;
+  if (key_down(SDLK_RIGHT)) nr = true;
+  in->nav_up = nu && !g_nav_up;
+  in->nav_down = nd && !g_nav_down;
+  in->nav_left = nl && !g_nav_left;
+  in->nav_right = nr && !g_nav_right;
+  g_nav_up = nu;
+  g_nav_down = nd;
+  g_nav_left = nl;
+  g_nav_right = nr;
 
   if (in->hotbar_pick == -2) {
     in->press[ACT_PREV] = true;

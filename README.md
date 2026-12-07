@@ -19,9 +19,13 @@ make -j8                 # -> build/foxcraft
 make check               # headless 3-frame smoke test on the CPU rasteriser
 ```
 
-Useful switches: `--world small|medium|large`, `--seed 1234`, `--fullscreen`,
-`--headless --frames N --screenshot out.ppm`, `--make-config` to write a starting
-`foxcraft.cfg`, `--help` for the rest.
+Useful switches: `--world small|medium|large`, `--seed 1234`, `--continue` to jump
+straight into the saved world, `--fullscreen`, `--headless --frames N --screenshot
+out.ppm`, `--make-config` to write a starting `foxcraft.cfg`, `--help` for the rest.
+
+Without `--world` the game opens on a title screen: NEW WORLD picks a size and seed,
+CONTINUE loads the save from the data directory (`foxcraft-save.txt`, a plain text file
+listing only the blocks you changed). Quitting from the pause menu saves automatically.
 
 ## Worlds
 

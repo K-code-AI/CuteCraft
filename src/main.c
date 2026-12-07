@@ -4,6 +4,7 @@
 #include "game.h"
 #include "gl.h"
 #include "input.h"
+#include "save.h"
 #include "util.h"
 
 #include <SDL2/SDL.h>
@@ -25,6 +26,9 @@ typedef struct {
   bool preset_set;
   bool write_config;
   bool verbose;
+  bool show_title;   /* force the title screen */
+  bool cont;         /* jump straight into the saved game */
+  bool test_save;    /* scripted save/load check, no input needed */
   float cam_yaw, cam_pitch, cam_rise;
   bool cam_set;
 } Options;
@@ -40,6 +44,10 @@ static void usage(const char *argv0) {
          "  --seed N\n"
          "  --cam yaw,pitch,rise   override the starting view (degrees, blocks)\n"
          "  --savedir DIR          config, saves and screenshots (default: current directory)\n"
+         "  --continue             skip the title and load the saved game\n"
+         "  --show-title           force the title screen even with --world or --headless\n"
+         "  --test-save            place and remove one block, save, reload, verify, exit\n"
+       
          "  --make-config          write a documented foxcraft.cfg and exit\n"
          "  --verbose\n",
          argv0);
@@ -58,6 +66,8 @@ static bool parse_args(int argc, char **argv, Options *o) {
   o->preset_set = false;
   o->write_config = false;
   o->verbose = false;
+  o->show_title = false;
+  o->cont = false;
   o->cam_yaw = 0.0f;
   o->cam_pitch = 0.0f;
   o->cam_rise = 0.0f;
@@ -86,6 +96,9 @@ static bool parse_args(int argc, char **argv, Options *o) {
       i++;
     } else if (!strcmp(a, "--make-config")) o->write_config = true;
     else if (!strcmp(a, "--verbose")) o->verbose = true;
+    else if (!strcmp(a, "--show-title")) o->show_title = true;
+    else if (!strcmp(a, "--continue")) o->cont = true;
+    else if (!strcmp(a, "--test-save")) o->test_save = true;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
   }
@@ -141,7 +154,53 @@ int main(int argc, char **argv) {
   game.screen_w = glc.width;
   game.screen_h = glc.height;
 
-  if (opt.cam_set || opt.headless) {
+  input_init();
+
+  /* Boot order: --continue loads the save straight away, otherwise the title
+   * screen unless a world was asked for on the command line. The camera
+   * override only makes sense once a world is actually loaded. */
+  bool to_title = !opt.cont && !opt.preset_set && !opt.headless;
+  if (opt.show_title) to_title = true;
+
+  if (!to_title) {
+    if (opt.cont) {
+      WorldPreset preset = cfg.preset;
+      uint32_t seed = cfg.seed;
+      char msg[96];
+      if (save_peek(&preset, &seed, msg, sizeof(msg))) {
+        cfg.preset = preset;
+        cfg.seed = seed;
+        game_free(&game);
+        if (!game_init(&game, preset, seed)) {
+          input_shutdown();
+          gl_shutdown();
+          return 1;
+        }
+        game.screen_w = glc.width;
+        game.screen_h = glc.height;
+        SaveGame *sg = (SaveGame *)malloc(save_game_size());
+        if (sg) {
+          /* The log must be complete before game_enter_world generates chunks. */
+          world_edits_suppress(&game.world, true);
+          if (save_load(sg, msg, sizeof(msg))) {
+            save_apply(&game, sg);
+          } else {
+            fox_log("%s", msg);
+          }
+          world_edits_suppress(&game.world, false);
+          free(sg);
+        }
+      } else {
+        fox_log("no save to continue: %s", msg);
+      }
+    }
+    game_enter_world(&game);
+  } else {
+    game_show_title(&game);
+    if (opt.seed_set) game.nw.seed_locked = true; /* typed seed: shown, not stepped */
+  }
+
+  if (opt.cam_set || (opt.headless && !to_title)) {
     if (!opt.cam_set) {
       opt.cam_yaw = 0.85f;
       opt.cam_pitch = -0.16f;
@@ -154,8 +213,8 @@ int main(int argc, char **argv) {
     game.player.flying = true;
   }
 
-  input_init();
-  if (!opt.headless && !input_has_controller()) input_set_mouse_capture(true);
+  if (!opt.headless && !input_has_controller() && game.state == FOX_PLAY)
+    input_set_mouse_capture(true);
 
   const float step = 1.0f / 60.0f;
   double acc = 0.0;
@@ -164,7 +223,16 @@ int main(int argc, char **argv) {
   int frame = 0;
   float fps_acc = 0.0f;
   int fps_n = 0;
+  long draws_acc = 0; /* draw calls summed over frames, reported with --verbose */
   bool running = true;
+
+  /* Scripted check for the delta log, driven by --test-save: no keyboard or pad
+   * involved. Place a cobblestone high in the air (no terrain up there) and save,
+   * undo it so the entry drops out of the log, then reload from disk into a world
+   * that has been torn down and rebuilt so only what reached the file can come
+   * back. t_timer counts sim steps since the last phase change. */
+  int t_phase = 0;
+  int t_timer = 0;
 
   while (running) {
     Uint64 now = SDL_GetPerformanceCounter();
@@ -193,6 +261,75 @@ int main(int argc, char **argv) {
       in.hotbar_pick = -1;
     }
 
+    /* Scripted check for the delta log: place a block and save, undo it and see
+     * the entry drop out, then put it back and reload from disk into a world
+     * that has been torn down and rebuilt - so only what really reached the
+     * file can reappear. */
+    if (opt.test_save && game.state == FOX_PLAY) {
+      static int tx, ty, tz; /* the test voxel, fixed for all phases */
+      bool quit_now = false;
+      char m[96];
+      ++t_timer;
+      if (t_phase == 0 && t_timer < 120) {
+        /* let streaming settle first */
+      } else if (t_phase == 0) {
+        tx = (int)game.player.pos.x;
+        ty = fox_clampi((int)game.player.pos.y + 12, 2, world_spec(cfg.preset)->sy - 3);
+        tz = (int)game.player.pos.z;
+        if (!world_chunk(&game.world, tx / CHUNK_XZ, tz / CHUNK_XZ)->gen) { /* wait */ }
+        else {
+          world_set(&game.world, tx, ty, tz, BLK_COBBLE);
+          if (!save_write(&game, m, sizeof(m))) fox_log("TEST FAIL save: %s", m);
+          else fox_log("TEST set cobble at %d %d %d, log has %d edits", tx, ty, tz,
+                       world_delta_count(&game.world));
+          t_phase = 1;
+          t_timer = 0;
+        }
+      } else if (t_phase == 1) { /* one frame after the first save */
+        world_set(&game.world, tx, ty, tz, BLK_AIR); /* back to generated -> dropped */
+        if (!save_write(&game, m, sizeof(m))) fox_log("TEST FAIL resave: %s", m);
+        else fox_log("TEST after undo the log holds %d edits", world_delta_count(&game.world));
+        t_phase = 2;
+        t_timer = 0;
+      } else if (t_phase == 2) {
+        world_set(&game.world, tx, ty, tz, BLK_COBBLE); /* one edit that must survive */
+        if (!save_write(&game, m, sizeof(m))) fox_log("TEST FAIL save 3: %s", m);
+        else fox_log("TEST re-placed cobble, saved %d edits", world_delta_count(&game.world));
+        SaveGame *sg = (SaveGame *)malloc(save_game_size());
+        if (!sg) fox_log("TEST FAIL out of memory");
+        else if (!save_load(sg, m, sizeof(m))) fox_log("TEST FAIL load: %s", m);
+        else {
+          game_free(&game);
+          if (!game_init(&game, cfg.preset, cfg.seed)) fox_log("TEST FAIL re-init");
+          else {
+            game.screen_w = glc.width;
+            game.screen_h = glc.height;
+            world_edits_suppress(&game.world, true);
+            save_apply(&game, sg);
+            world_edits_suppress(&game.world, false);
+            game.state = FOX_PLAY; /* streaming resumes from here */
+            fox_log("TEST fresh world loaded %d edits from disk", world_delta_count(&game.world));
+            t_phase = 3;
+            t_timer = 0;
+          }
+          free(sg);
+        }
+      } else if (t_phase == 3 && t_timer >= 180) {
+        {
+        /* chunks regenerate lazily around the player; by now the test voxel's
+         * chunk has been generated from raw terrain plus the loaded log */
+        Chunk *tc = world_chunk(&game.world, tx / CHUNK_XZ, tz / CHUNK_XZ);
+        Block got = world_get(&game.world, tx, ty, tz);
+        fox_log("TEST verify chunk gen=%d delta_count=%d voxel=%d", tc ? (int)tc->gen : -1,
+                world_delta_count(&game.world), (int)got);
+        fox_log("TEST block after reload = %s", got == BLK_COBBLE ? "COBBLE" : "NOT COBBLE");
+        fox_log(got == BLK_COBBLE ? "TEST PASS round trip" : "TEST FAIL expected COBBLE");
+        quit_now = true;
+        }
+      }
+      if (quit_now) running = false;
+    }
+
     if (game.want_quit) running = false;
 
     /* how far into the next step the render sits, for creature smoothing */
@@ -200,6 +337,7 @@ int main(int argc, char **argv) {
 
     game_draw(&game);
 
+    draws_acc += game.draws_last_frame;
     fps_acc += dt;
     fps_n++;
     if (fps_acc >= 0.5f) {
@@ -225,6 +363,15 @@ int main(int argc, char **argv) {
 
   double secs = (double)(SDL_GetTicks() - start) / 1000.0;
   if (secs > 0.0) fox_log("%d frames in %.2fs = %.1f fps", frame, secs, (double)frame / secs);
+  if (fox_log_verbose()) fox_log("draw calls per frame: %d", draws_acc / fox_maxi(frame, 1));
+
+  /* A clean exit saves the world that is actually loaded; a --frames run is an
+   * automated check and must not overwrite a player's save. */
+  if (!opt.frames && game.state == FOX_PLAY) {
+    char msg[96];
+    if (save_write(&game, msg, sizeof(msg))) fox_log("auto-save: %s", msg);
+    else fox_log("auto-save failed: %s", msg);
+  }
 
   input_shutdown();
   game_free(&game);

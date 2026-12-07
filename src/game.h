@@ -8,7 +8,28 @@
 #include "renderer.h"
 #include "world.h"
 
-typedef enum { FOX_LOAD = 0, FOX_PLAY, FOX_PAUSE } GameState;
+typedef enum { FOX_LOAD = 0, FOX_TITLE, FOX_NEWWORLD, FOX_PLAY, FOX_PAUSE } GameState;
+
+/* Menu rows: one selectable line in the title or pause menu. */
+typedef struct {
+  const char *label;
+  bool enabled;
+} MenuItem;
+
+#define MENU_MAX_ITEMS 8
+
+typedef struct {
+  MenuItem item[MENU_MAX_ITEMS];
+  int n_items;
+  int sel;
+} Menu;
+
+/* A world being configured on the NEW WORLD screen. */
+typedef struct {
+  WorldPreset preset;
+  uint32_t seed;
+  bool seed_locked; /* typed with --seed: shown but not editable */
+} NewWorldUI;
 
 typedef struct {
   World world;
@@ -19,6 +40,9 @@ typedef struct {
   Herd herd;
   Sky sky;
   GameState state;
+  Menu menu;
+  NewWorldUI nw;
+  bool help_open; /* overlay on top of pause or play */
 
   float time_of_day; /* 0..1 */
   double elapsed;
@@ -33,12 +57,16 @@ typedef struct {
 
   char status[96];
   float status_time;
-  bool want_save;
   bool want_quit;
 } Game;
 
 bool game_init(Game *g, WorldPreset preset, uint32_t seed);
 void game_free(Game *g);
+/* Build the title screen. world_init/renderer_init must have run already; the
+ * terrain is not streamed until a world is chosen, so boot stays cheap. */
+void game_show_title(Game *g);
+/* Bring up an existing Game directly (--world / --headless). */
+bool game_enter_world(Game *g);
 /* One simulation step plus a frame. dt is clamped by the caller. */
 void game_frame(Game *g, const Intent *in, float dt);
 void game_draw(Game *g);

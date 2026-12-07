@@ -18,6 +18,12 @@ typedef struct {
   bool quit;
   bool mouse_captured;
   float dt;
+
+  /* Cursor edges for the menus. The D-pad belongs to the hotbar while playing,
+   * so menus read these raw edges instead: dpad or left stick on the pad, arrow
+   * keys on the keyboard. nav_up and nav_down are also filled from W/S, which
+   * walk needs and no menu does. */
+  bool nav_up, nav_down, nav_left, nav_right;
 } Intent;
 
 void input_init(void);

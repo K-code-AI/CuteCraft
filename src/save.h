@@ -1,0 +1,55 @@
+/* Foxcraft - the save file.
+ *
+ * One human-readable text file per game, next to foxcraft.cfg:
+ *
+ *   foxcraft-save 1
+ *   world = medium
+ *   seed = 20231218
+ *   time = 0.342
+ *   player = 64.500 24.000 64.500 -1.5708 -0.2094 0
+ *   hotbar = GRASS DIRT PLANK LOG LEAVES STONE COBBLE SLATE SAND ORANGE TEAL VIOLET
+ *   select = 0
+ *   edit = 42 18 63 STONE
+ *   ...
+ *
+ * Only what the player changed is stored. The terrain itself comes from the
+ * preset and seed, so a long building session stays a few kilobytes and the
+ * file survives a chunk being unloaded and re-generated later.
+ */
+#ifndef FOX_SAVE_H
+#define FOX_SAVE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+
+#include "game.h"
+
+typedef struct SaveGame SaveGame; /* opaque; allocated by the caller once */
+
+/* Size of the one allocation save_load needs. Fixed, so no growth per frame. */
+size_t save_game_size(void);
+
+/* Path of the save file inside the configured data directory. */
+void save_path(char *out, int out_len);
+
+/* Reads only the header - enough for the title screen to offer CONTINUE with
+ * the right preset. Returns false with a message when there is no usable save. */
+bool save_peek(WorldPreset *preset_out, uint32_t *seed_out, char *msg, int msg_len);
+
+/* True when a readable save exists. */
+bool save_exists(void);
+
+/* Write g out atomically (temp file in the same directory, then rename). Fills
+ * msg with what happened either way; never crashes on a full or missing disk. */
+bool save_write(Game *g, char *msg, int msg_len);
+
+/* Read the whole file into `out` (save_game_size bytes of storage). */
+bool save_load(SaveGame *out, char *msg, int msg_len);
+
+/* Put a loaded game onto an existing Game: edits into the world log, player and
+ * hotbar onto the player. The caller must hold world_edits_suppress(true) across
+ * load+apply and start chunk streaming only afterwards, so no terrain is ever
+ * generated before the saved edits exist in the log. */
+void save_apply(Game *g, const SaveGame *out);
+
+#endif /* FOX_SAVE_H */

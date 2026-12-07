@@ -5,6 +5,7 @@
 #include "font.h"
 #include "input.h"
 #include "rigs.h"
+#include "save.h"
 #include "util.h"
 
 #include <math.h>
@@ -21,6 +22,128 @@ static void say(Game *g, const char *fmt, ...) {
   vsnprintf(g->status, sizeof(g->status), fmt, ap);
   va_end(ap);
   g->status_time = 3.0f;
+}
+
+/* ------------------------------------------------------------------ menus */
+
+static void menu_reset(Menu *m) {
+  m->n_items = 0;
+  m->sel = 0;
+}
+
+static void menu_add(Game *g, const char *label, bool enabled) {
+  Menu *m = &g->menu;
+  if (m->n_items >= MENU_MAX_ITEMS) return;
+  m->item[m->n_items].label = label;
+  m->item[m->n_items].enabled = enabled;
+  /* the cursor rests on the first row that can actually be picked */
+  if (m->sel == 0 && !enabled) m->sel = -1;
+  else if (m->sel < 0 && enabled) m->sel = m->n_items;
+  m->n_items++;
+}
+
+static void menu_move(Menu *m, int dir) {
+  if (m->n_items <= 0) return;
+  int i = m->sel;
+  for (int step = 0; step < m->n_items; ++step) {
+    i = (i + dir + m->n_items) % m->n_items;
+    if (m->item[i].enabled) break;
+  }
+  m->sel = i;
+}
+
+/* Rows shared by the title and the NEW WORLD screen. Labels stay static so a
+ * menu item can point at one string; dimming comes from `enabled`. */
+static void build_title_menu(Game *g) {
+  bool have = save_exists();
+  menu_reset(&g->menu);
+  menu_add(g, "NEW WORLD", true);
+  /* With a save on disk the cursor lands on CONTINUE: that is what a player who
+   * already has a world came back for. Without one it stays on NEW WORLD. */
+  menu_add(g, "CONTINUE", have);
+  g->menu.sel = have ? 1 : 0;
+}
+
+static void build_pause_menu(Game *g) {
+  menu_reset(&g->menu);
+  menu_add(g, "RESUME", true);
+  menu_add(g, "SAVE", true);
+  menu_add(g, "HELP", true);
+  menu_add(g, "QUIT", true);
+}
+
+/* Rebuild the world from scratch with the chosen preset and seed. Called when
+ * the player starts a new world or continues a save, so the previous (empty)
+ * world is released rather than reused. The log has to be complete before any
+ * chunk generates - a loaded edit could sit in an already generated chunk. */
+static bool rebuild_world(Game *g, WorldPreset preset, uint32_t seed) {
+  hud_free(&g->hud);
+  if (g->tex_font) glDeleteTextures(1, &g->tex_font);
+  if (g->tex_atlas) glDeleteTextures(1, &g->tex_atlas);
+  renderer_free(&g->rend);
+  world_free(&g->world);
+  memset(&g->world, 0, sizeof(g->world));
+  memset(&g->rend, 0, sizeof(g->rend));
+  g->tex_atlas = g->tex_font = 0;
+  if (!world_init(&g->world, preset, seed)) return false;
+  if (!renderer_init(&g->rend, &g->world)) return false;
+  atlas_build(&g->tex_atlas, &g->tex_font);
+  renderer_set_atlas(&g->rend, g->tex_atlas, g->tex_font);
+  hud_init(&g->hud);
+  player_init(&g->player, &g->world);
+  herd_init(&g->herd, &g->world);
+  cfg.preset = preset;
+  cfg.seed = seed;
+  return true;
+}
+
+static void start_new_world(Game *g) {
+  uint32_t seed = g->nw.seed_locked ? g->nw.seed
+                                    : fox_hash3((int)g->nw.preset, (int)g->elapsed, 77, cfg.seed);
+  if (!rebuild_world(g, g->nw.preset, seed)) {
+    say(g, "COULD NOT CREATE WORLD");
+    g->state = FOX_TITLE;
+    return;
+  }
+  fox_log("new world: %s seed %u", world_spec(g->nw.preset)->name, seed);
+  game_enter_world(g);
+}
+
+static void continue_game(Game *g) {
+  SaveGame *sg = (SaveGame *)malloc(save_game_size());
+  char msg[96];
+  if (!sg) {
+    say(g, "LOAD FAILED: OUT OF MEMORY");
+    return;
+  }
+  WorldPreset preset = cfg.preset;
+  uint32_t seed = cfg.seed;
+  if (!save_peek(&preset, &seed, msg, sizeof(msg))) {
+    say(g, "%s", msg);
+    free(sg);
+    return;
+  }
+  if (!rebuild_world(g, preset, seed)) {
+    say(g, "LOAD FAILED: COULD NOT CREATE WORLD");
+    free(sg);
+    return;
+  }
+  /* Fill the log before anything streams (see rebuild_world). */
+  world_edits_suppress(&g->world, true);
+  if (save_load(sg, msg, sizeof(msg))) {
+    save_apply(g, sg);
+  } else {
+    say(g, "%s", msg);
+  }
+  world_edits_suppress(&g->world, false);
+  free(sg);
+  game_enter_world(g);
+}
+
+static void do_save(Game *g) {
+  char msg[96];
+  save_write(g, msg, sizeof(msg));
+  say(g, "%s", msg);
 }
 
 /* --------------------------------------------------------------- streaming */
@@ -175,7 +298,19 @@ bool game_init(Game *g, WorldPreset preset, uint32_t seed) {
   g->time_of_day = cfg.day_night ? 0.28f : 0.25f;
   sky_update(&g->sky, g->time_of_day, cfg.day_night);
   g->state = FOX_LOAD;
+  return true;
+}
 
+void game_show_title(Game *g) {
+  g->nw.preset = cfg.preset;
+  g->nw.seed = cfg.seed;
+  g->nw.seed_locked = false;
+  build_title_menu(g);
+  g->state = FOX_TITLE;
+}
+
+bool game_enter_world(Game *g) {
+  g->state = FOX_LOAD;
   double t2 = fox_now();
   int guard = 0;
   while (stream_update(g, 6, 6, LOAD_RADIUS) && guard < 20000) {
@@ -201,13 +336,97 @@ void game_free(Game *g) {
   world_free(&g->world);
 }
 
+/* The NEW WORLD screen: preset on one row, seed on the next. Left/right adjust
+ * the highlighted row; the seed is a number you step by one, or type nothing -
+ * random when it starts at 0 and the player did not pass --seed. */
+static void newworld_adjust(Game *g, int dir_x, bool vertical) {
+  if (vertical) {
+    menu_move(&g->menu, dir_x);
+    return;
+  }
+  if (g->menu.sel == 0) {
+    int p = (int)g->nw.preset + dir_x;
+    if (p < 0) p = WP_COUNT - 1;
+    if (p >= WP_COUNT) p = 0;
+    g->nw.preset = (WorldPreset)p;
+  } else {
+    long s = (long)g->nw.seed + dir_x * (g->nw.seed > 9999 ? 100 : 1);
+    if (s < 0) s = 0;
+    g->nw.seed = (uint32_t)s;
+    g->nw.seed_locked = false;
+  }
+}
+
+static void title_activate(Game *g) {
+  if (g->menu.sel == 0) {
+    g->state = FOX_NEWWORLD;
+    return;
+  }
+  continue_game(g);
+}
+
+static void pause_activate(Game *g) {
+  switch (g->menu.sel) {
+    case 0: g->state = FOX_PLAY; break;
+    case 1: do_save(g); break;
+    case 2: g->help_open = true; break;
+    default: g->want_quit = true; break;
+  }
+}
+
+/* Returns true when the frame was a menu frame and play should be skipped. */
+static bool menu_frame(Game *g, const Intent *in) {
+  if (g->status_time > 0.0f) g->status_time -= in->dt;
+
+  if (g->help_open) {
+    if (in->press[ACT_HELP] || in->press[ACT_MENU] || in->press[ACT_JUMP] || in->nav_down)
+      g->help_open = false; /* any confirm/back closes the overlay */
+    return true;
+  }
+
+  switch (g->state) {
+    case FOX_TITLE:
+      if (in->nav_up) menu_move(&g->menu, -1);
+      if (in->nav_down) menu_move(&g->menu, +1);
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) title_activate(g);
+      if (in->press[ACT_QUIT]) g->want_quit = true;
+      return true;
+
+    case FOX_NEWWORLD:
+      if (in->nav_up) newworld_adjust(g, -1, true);
+      if (in->nav_down) newworld_adjust(g, +1, true);
+      if (in->nav_left) newworld_adjust(g, -1, false);
+      if (in->nav_right) newworld_adjust(g, +1, false);
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) start_new_world(g);
+      if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) g->state = FOX_TITLE; /* B / Esc back */
+      return true;
+
+    case FOX_PAUSE:
+      if (in->nav_up) menu_move(&g->menu, -1);
+      if (in->nav_down) menu_move(&g->menu, +1);
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) pause_activate(g);
+      if (in->press[ACT_HELP]) g->help_open = true;
+      if (in->press[ACT_SNEAK]) g->state = FOX_PLAY; /* B resumes like a back button */
+      return true;
+
+    default:
+      return false;
+  }
+}
+
 void game_frame(Game *g, const Intent *in, float dt) {
   g->elapsed += dt;
-  if (in->press[ACT_MENU]) g->state = (g->state == FOX_PAUSE) ? FOX_PLAY : FOX_PAUSE;
-  if (in->press[ACT_QUIT]) g->want_quit = true;
 
-  if (g->state == FOX_PAUSE) {
-    player_update_target(&g->player, &g->world);
+  if (menu_frame(g, in)) return;
+
+  if (in->press[ACT_MENU]) {
+    build_pause_menu(g);
+    g->state = FOX_PAUSE;
+    return;
+  }
+  if (in->press[ACT_QUIT]) g->want_quit = true;
+  if (in->press[ACT_HELP]) {
+    g->help_open = true;
     return;
   }
 
@@ -229,8 +448,128 @@ void game_frame(Game *g, const Intent *in, float dt) {
 
 /* -------------------------------------------------------------------- draw */
 
+/* Menu rows share this layout so the title, NEW WORLD and pause screens all
+ * look like one system. Rows are centred; the selected row gets a bar behind it
+ * and an arrow, which reads clearly at 640x480 without needing a mouse. */
+static void draw_menu(Game *g, int centre_y) {
+  Hud *h = &g->hud;
+  int row_h = 16;
+  int top = centre_y - (g->menu.n_items * row_h) / 2;
+  for (int i = 0; i < g->menu.n_items; ++i) {
+    int y = top + i * row_h;
+    const MenuItem *it = &g->menu.item[i];
+    float lum = it->enabled ? 1.0f : 0.38f;
+    if (i == g->menu.sel && it->enabled) {
+      int w = hud_text_width(it->label, 2) + 24;
+      hud_rect(h, (g->screen_w - w) / 2, y - 3, w, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+      hud_text_centered(h, it->label, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+    } else {
+      hud_text_centered(h, it->label, y, 2, lum, lum, lum, 1.0f);
+    }
+  }
+}
+
+static void draw_title(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_rect(h, 0, 0, w, hh, 0.05f, 0.07f, 0.10f, 1.0f);
+  /* a horizon band so the screen is not a flat slab */
+  hud_rect(h, 0, hh * 2 / 3, w, hh / 3, 0.10f, 0.16f, 0.12f, 1.0f);
+
+  int y = hh / 8;
+  hud_text_centered(h, FOX_NAME, y, 5, 0.98f, 0.62f, 0.20f, 1.0f);
+  hud_text_centered(h, "a small world for a small fox", y + 44, 1, 0.75f, 0.78f, 0.82f, 1.0f);
+
+  draw_menu(g, hh / 2 + 16);
+
+  char buf[96];
+  WorldPreset sp;
+  uint32_t sd = 0;
+  if (save_peek(&sp, &sd, NULL, 0))
+    snprintf(buf, sizeof(buf), "SAVE: %s SEED %u", world_spec(sp)->name, sd);
+  else
+    snprintf(buf, sizeof(buf), "NO SAVE IN %s", cfg_data_dir());
+  hud_text_centered(h, buf, hh - 64, 1, 0.7f, 0.72f, 0.75f, 1.0f);
+  hud_text_centered(h, "UP DOWN SELECT   START QUIT", hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
+}
+
+static void draw_newworld(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_rect(h, 0, 0, w, hh, 0.05f, 0.07f, 0.10f, 1.0f);
+
+  hud_text_centered(h, "NEW WORLD", hh / 8, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+
+  char buf[96];
+  snprintf(buf, sizeof(buf), "SIZE    %s", world_spec(g->nw.preset)->name);
+  int row_y = hh / 2 - 8;
+  if (g->menu.sel == 0) hud_rect(h, w / 2 - 90, row_y - 3, 180, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+  hud_text_centered(h, buf, row_y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+
+  if (g->nw.seed_locked)
+    snprintf(buf, sizeof(buf), "SEED    %u", g->nw.seed);
+  else
+    snprintf(buf, sizeof(buf), "SEED    %u", g->nw.seed ? g->nw.seed : 0u);
+  int seed_y = row_y + 24;
+  if (g->menu.sel == 1) hud_rect(h, w / 2 - 90, seed_y - 3, 180, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+  hud_text_centered(h, buf, seed_y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+
+  const char *hint = g->menu.sel == 1 && !g->nw.seed_locked
+                         ? "LEFT RIGHT CHANGE   A START   B BACK"
+                         : "UP DOWN   A START   B BACK";
+  hud_text_centered(h, hint, hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
+}
+
+static void draw_help(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_rect(h, 0, 0, w, hh, 0.0f, 0.0f, 0.0f, 0.72f);
+
+  /* two columns of bindings, kept above the hotbar line (which sits near
+   * hh-36) so nothing overlaps on a 480 tall panel */
+  int top = fox_maxi(14, hh / 2 - 96);
+  int col_w = w / 2;
+  hud_text_centered(h, "CONTROLS", top, 2, 0.98f, 0.62f, 0.20f, 1.0f);
+
+  static const char *kLeft[] = {"WASD   MOVE", "MOUSE  LOOK", "SPACE  JUMP / UP",
+                                "SHIFT  SNEAK / DOWN", "E      BREAK", "Q      PLACE"};
+  static const char *kRight[] = {"F      FLY", "C      VIEW", "Z V    BLOCKS",
+                                 "ESC    MENU", "H      HELP", "TAB    MOUSE"};
+  int ly = top + 24;
+  for (unsigned i = 0; i < sizeof(kLeft) / sizeof(kLeft[0]); ++i) {
+    hud_text(h, kLeft[i], 24, ly + (int)i * 12, 1, 0.9f, 0.92f, 0.95f, 1.0f);
+    hud_text(h, kRight[i], 24 + col_w, ly + (int)i * 12, 1, 0.9f, 0.92f, 0.95f, 1.0f);
+  }
+
+  int py = ly + 6 * 12 + 14;
+  hud_text_centered(h, "PAD: STICK MOVE   RSTICK LOOK", py, 1, 0.8f, 0.85f, 0.88f, 1.0f);
+  hud_text_centered(h, "A JUMP  B BACK  X BREAK  Y PLACE", py + 12, 1, 0.8f, 0.85f, 0.88f, 1.0f);
+  hud_text_centered(h, "L/R SHOULDER BREAK/PLACE  SELECT FLY", py + 24, 1, 0.8f, 0.85f, 0.88f, 1.0f);
+  hud_text_centered(h, "DPAD BLOCKS  L3 HELP  START MENU", py + 36, 1, 0.8f, 0.85f, 0.88f, 1.0f);
+
+  hud_text_centered(h, "H OR B CLOSES", hh - 78, 1, 0.62f, 0.66f, 0.7f, 1.0f);
+}
+
+static void draw_pause(Game *g) {
+  Hud *h = &g->hud;
+  hud_rect(h, 0, 0, g->screen_w, g->screen_h, 0.0f, 0.0f, 0.0f, 0.6f);
+  hud_text_centered(h, "PAUSED", g->screen_h / 4, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+  draw_menu(g, g->screen_h / 2 + 6);
+  hud_text_centered(h, "UP DOWN SELECT   A CONFIRM   B RESUME", g->screen_h - 44, 1, 0.62f, 0.66f,
+                    0.7f, 1.0f);
+}
+
 static void draw_hud(Game *g) {
   Hud *h = &g->hud;
+  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_LOAD) {
+    hud_begin(h, &g->rend, g->screen_w, g->screen_h);
+    if (g->state == FOX_TITLE) draw_title(g);
+    else if (g->state == FOX_NEWWORLD) draw_newworld(g);
+    else hud_text_centered(h, "LOADING...", g->screen_h / 2, 2, 0.9f, 0.9f, 0.9f, 1.0f);
+    if (g->help_open) draw_help(g);
+    hud_end(h);
+    return;
+  }
   hud_begin(h, &g->rend, g->screen_w, g->screen_h);
 
   /* crosshair */
@@ -279,17 +618,21 @@ static void draw_hud(Game *g) {
                       fox_clampf(g->status_time, 0.0f, 1.0f));
   }
 
-  if (g->state == FOX_PAUSE) {
-    hud_rect(h, 0, 0, g->screen_w, g->screen_h, 0.0f, 0.0f, 0.0f, 0.55f);
-    hud_text_centered(h, FOX_NAME, 120, 4, 1.0f, 0.72f, 0.25f, 1.0f);
-    hud_text_centered(h, "PAUSED", 160, 2, 0.95f, 0.95f, 0.95f, 1.0f);
-    hud_text_centered(h, "START RESUME   SELECT SAVE   Y VIEW   X HELP", 210, 1, 0.8f, 0.85f, 0.85f,
-                      1.0f);
-  }
+  if (g->state == FOX_PAUSE) draw_pause(g);
+  if (g->help_open) draw_help(g);
   hud_end(h);
 }
 
 void game_draw(Game *g) {
+  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD) {
+    /* No terrain yet: the menu is drawn over a flat clear, one draw call. */
+    glClearColor(0.05f, 0.07f, 0.10f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    g->draws_last_frame = 0;
+    draw_hud(g);
+    return;
+  }
+
   Camera cam;
   camera_from_player(&cam, g->player.pos, g->player.yaw, g->player.pitch, g->player.third_person,
                      cfg.third_dist, cfg.third_height, &g->world,

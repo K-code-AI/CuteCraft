@@ -32,6 +32,10 @@ const BlockInfo k_blocks[BLK_COUNT] = {
 
 /* ------------------------------------------------------------------ storage */
 
+/* While a save is being replayed the deltas are filled by hand and applied at
+ * generation time, so world_set must not try to record them itself. */
+static bool g_suppress_edits = false;
+
 static inline int voxel_index(int x, int y, int z) {
   return (y * CHUNK_XZ + z) * CHUNK_XZ + x;
 }
@@ -92,6 +96,10 @@ static uint32_t delta_key(int x, int y, int z, int sz, int sy) {
   return (uint32_t)((x * sy + y) * sz + z) + 1u; /* 0 stays reserved for "empty" */
 }
 
+/* A tombstone keeps the probe chain of everything past an erased slot alive.
+ * It is also the largest possible uint32, so no real key can ever equal it. */
+#define DELTA_TOMB 0xFFFFFFFFu
+
 static bool deltas_grow(DeltaMap *d) {
   int cap = d->cap * 2;
   if (cap > (1 << 22)) return false;
@@ -99,8 +107,9 @@ static bool deltas_grow(DeltaMap *d) {
   if (!slots) return false;
   int mask = cap - 1;
   for (int i = 0; i < d->cap; ++i) {
-    if (!d->slots[i].key) continue;
-    uint32_t h = fox_hash_u32(d->slots[i].key) & (uint32_t)mask;
+    uint32_t k = d->slots[i].key;
+    if (k == 0 || k == DELTA_TOMB) continue;
+    uint32_t h = fox_hash_u32(k) & (uint32_t)mask;
     while (slots[h].key) h = (h + 1u) & (uint32_t)mask;
     slots[h] = d->slots[i];
   }
@@ -108,6 +117,7 @@ static bool deltas_grow(DeltaMap *d) {
   d->slots = slots;
   d->cap = cap;
   d->mask = mask;
+  d->used = d->count; /* rehash drops the tombstones */
   return true;
 }
 
@@ -116,20 +126,38 @@ void world_deltas_reset(World *w) {
   w->deltas.cap = 1024;
   w->deltas.mask = 1023;
   w->deltas.count = 0;
+  w->deltas.used = 0;
   w->deltas.slots = (DeltaSlot *)calloc((size_t)w->deltas.cap, sizeof(DeltaSlot));
+}
+
+static DeltaSlot *delta_slot(World *w, uint32_t k) {
+  DeltaMap *d = &w->deltas;
+  if (!d->slots) return false; /* world_free left the map empty */
+  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
+  /* remember the first tombstone so a re-add can reuse it */
+  DeltaSlot *hole = NULL;
+  while (d->slots[h].key != 0 && d->slots[h].key != k) {
+    if (d->slots[h].key == DELTA_TOMB && !hole) hole = &d->slots[h];
+    h = (h + 1u) & (uint32_t)d->mask;
+  }
+  return (d->slots[h].key == k) ? &d->slots[h] : (hole ? hole : &d->slots[h]);
 }
 
 bool world_deltas_put(World *w, int x, int y, int z, Block b) {
   DeltaMap *d = &w->deltas;
-  if ((d->count + 1) * 2 > d->cap && !deltas_grow(d)) return false;
+  if (!world_inb(w, x, y, z)) return false;
   uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
-  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
-  while (d->slots[h].key && d->slots[h].key != k) h = (h + 1u) & (uint32_t)d->mask;
-  if (!d->slots[h].key) {
-    d->slots[h].key = k;
-    d->count++;
+  DeltaSlot *s = delta_slot(w, k);
+  if (s->key == k) {
+    s->val = (uint8_t)b;
+    return true;
   }
-  d->slots[h].val = (uint8_t)b;
+  if ((d->used + 1) * 2 > d->cap && !deltas_grow(d)) return false;
+  s = delta_slot(w, k); /* grow rehashed the table */
+  if (s->key != DELTA_TOMB) d->used++;
+  s->key = k;
+  s->val = (uint8_t)b;
+  d->count++;
   return true;
 }
 
@@ -138,7 +166,8 @@ bool world_deltas_get(const World *w, int x, int y, int z, Block *out) {
   if (!d->count) return false;
   uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
   uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
-  while (d->slots[h].key) {
+  while (d->slots[h].key != 0) {
+    /* a tombstone is not the end of the chain, keep walking past it */
     if (d->slots[h].key == k) {
       *out = (Block)d->slots[h].val;
       return true;
@@ -148,34 +177,49 @@ bool world_deltas_get(const World *w, int x, int y, int z, Block *out) {
   return false;
 }
 
-void world_set(World *w, int x, int y, int z, Block b) {
-  if (!world_inb(w, x, y, z)) return;
-  Chunk *c = &w->chunks[chunk_index(w, x / CHUNK_XZ, z / CHUNK_XZ)];
-  if (!c->v) return;
-  int lx = x & (CHUNK_XZ - 1), lz = z & (CHUNK_XZ - 1);
-  int idx = voxel_index(lx, y, lz);
-  if (c->v[idx] == (uint8_t)b) return;
-  c->v[idx] = (uint8_t)b;
-  world_deltas_put(w, x, y, z, b);
-  if (b != BLK_AIR && y + 1 > c->top) c->top = (int16_t)(y + 1);
-  c->dirty = 1;
-  /* faces on the seam belong to the neighbour's mesh too */
-  if (lx == 0) {
-    Chunk *n = world_chunk(w, x / CHUNK_XZ - 1, z / CHUNK_XZ);
-    if (n && n->gen) n->dirty = 1;
+void world_deltas_del(World *w, int x, int y, int z) {
+  DeltaMap *d = &w->deltas;
+  if (!d->count) return;
+  uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
+  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
+  while (d->slots[h].key != 0) {
+    if (d->slots[h].key == k) {
+      d->slots[h].key = DELTA_TOMB;
+      d->slots[h].val = 0;
+      d->count--;
+      return;
+    }
+    h = (h + 1u) & (uint32_t)d->mask;
   }
-  if (lx == CHUNK_XZ - 1) {
-    Chunk *n = world_chunk(w, x / CHUNK_XZ + 1, z / CHUNK_XZ);
-    if (n && n->gen) n->dirty = 1;
+}
+
+int world_delta_count(const World *w) { return w->deltas.count; }
+
+void world_deltas_iter_start(const World *w, int *cursor) {
+  (void)w;
+  *cursor = 0;
+}
+
+bool world_deltas_next(const World *w, int *cursor, int *x, int *y, int *z, Block *b) {
+  const DeltaMap *d = &w->deltas;
+  while (*cursor < d->cap) {
+    uint32_t k = d->slots[*cursor].key;
+    (*cursor)++;
+    if (k == 0 || k == DELTA_TOMB) continue;
+    uint32_t v = k - 1u;
+    uint32_t sz = (uint32_t)w->spec->sz, sy = (uint32_t)w->height;
+    if (z) *z = (int)(v % sz);
+    if (y) *y = (int)((v / sz) % sy);
+    if (x) *x = (int)(v / (sz * sy));
+    if (b) *b = (Block)d->slots[*cursor - 1].val;
+    return true;
   }
-  if (lz == 0) {
-    Chunk *n = world_chunk(w, x / CHUNK_XZ, z / CHUNK_XZ - 1);
-    if (n && n->gen) n->dirty = 1;
-  }
-  if (lz == CHUNK_XZ - 1) {
-    Chunk *n = world_chunk(w, x / CHUNK_XZ, z / CHUNK_XZ + 1);
-    if (n && n->gen) n->dirty = 1;
-  }
+  return false;
+}
+
+void world_edits_suppress(World *w, bool on) {
+  (void)w;
+  g_suppress_edits = on;
 }
 
 /* ------------------------------------------------------------ terrain shape */
@@ -293,6 +337,130 @@ static Block column_block(const World *w, int x, int y, int z, int surf, float r
   return BLK_STONE;
 }
 
+/* ---------------------------------------------------------- edit bookkeeping */
+
+/* The block generation would put at this voxel, ignoring every player edit.
+ * Generating the whole chunk is far too expensive to ask for one voxel, so
+ * mirror what world_generate_chunk does around a single column: terrain
+ * column first, then trees and boulders from the fixed feature grid. Feature
+ * placement has an order - generation writes in ascending y and never
+ * overwrites - and this mirrors it, which keeps the answer exact for every
+ * voxel inside build range (the canopy is 6 voxels tall, so the "lower leaves
+ * first" scan below stays short). */
+static Block generated_block(const World *w, int x, int y, int z) {
+  int surf = world_surface_y(w, x, z);
+  float rocky = fox_smooth_between(0.74f, 0.86f,
+                                   fbm2((float)x * 0.05f, (float)z * 0.05f, 2, w->seed ^ 0x91u));
+  Block base = column_block(w, x, y, z, surf, rocky);
+
+  const int cs = 6; /* tree_cell_size() */
+  for (int tcx = x / cs - 1; tcx <= x / cs + 1; ++tcx) {
+    for (int tcz = z / cs - 1; tcz <= z / cs + 1; ++tcz) {
+      TreePlan t = tree_plan_at(w, tcx, tcz);
+      if (!t.ok) continue;
+      int dx = x - t.x, dz = z - t.z;
+      if (dx == 0 && dz == 0 && y > t.base_y && y <= t.base_y + t.trunk) return BLK_LOG;
+      int cy = t.base_y + t.trunk + 1;
+      int rad = (t.species == 0) ? 2 : 3;
+      int dy = y - cy;
+      if (dy < -2 || dy > rad - 1) continue;
+      float dd = (float)(dx * dx + dz * dz) + (float)(dy * dy) * 1.5f;
+      if (dd > (float)(rad * rad) + 1.5f) continue;
+      if (fox_hashf(t.x + dx, cy + dy, t.z + dz, w->seed ^ 0xbeefu) < 0.17f) continue;
+      bool blocked = false;
+      for (int yy = cy - 2; yy < y && !blocked; ++yy) {
+        int by = yy - cy;
+        float bd = (float)(dx * dx + dz * dz) + (float)(by * by) * 1.5f;
+        if (bd > (float)(rad * rad) + 1.5f) continue;
+        if (fox_hashf(t.x + dx, yy, t.z + dz, w->seed ^ 0xbeefu) < 0.17f) continue;
+        if (column_block(w, x, yy, z, surf, rocky) != BLK_AIR) blocked = true;
+      }
+      if (!blocked) return BLK_LEAVES;
+    }
+  }
+
+  const int bs = 9;
+  for (int bcx = x / bs - 1; bcx <= x / bs + 1; ++bcx) {
+    for (int bcz = z / bs - 1; bcz <= z / bs + 1; ++bcz) {
+      BoulderPlan p = boulder_plan_at(w, bcx, bcz);
+      if (!p.ok || (int)p.x != x || (int)p.z != z) continue; /* sphere is symmetric in x/z */
+      int r = (int)(p.r + 0.5f);
+      for (int dy = -1; dy <= r; ++dy) {
+        float cy2 = (float)dy - 0.2f;
+        if (cy2 * cy2 > p.r * p.r) continue;
+        if ((int)p.y + dy + 1 != y) continue;
+        /* generation skips a boulder voxel that terrain already filled */
+        return (base == BLK_AIR) ? p.b : base;
+      }
+    }
+  }
+  return base;
+}
+
+/* Called after the voxel changed. Keeps the log free of edits that put back
+ * exactly what the generator would have produced, so re-placing a dug-out
+ * block leaves no entry behind. */
+static void delta_record(World *w, int x, int y, int z, Block b) {
+  if (g_suppress_edits) return;
+  /* A voxel in a chunk that has not been generated yet holds garbage, so there
+   * is nothing to compare against and no mesh to update. Recording it would put
+   * an entry in the log whose value equals the untouched terrain anyway. */
+  const Chunk *c = world_chunk(w, x / CHUNK_XZ, z / CHUNK_XZ);
+  if (!c || !c->gen) return;
+  if (generated_block(w, x, y, z) == b) world_deltas_del(w, x, y, z);
+  else world_deltas_put(w, x, y, z, b);
+}
+
+void world_set(World *w, int x, int y, int z, Block b) {
+  if (!world_inb(w, x, y, z)) return;
+  Chunk *c = &w->chunks[chunk_index(w, x / CHUNK_XZ, z / CHUNK_XZ)];
+  if (!c->v) return;
+  int lx = x & (CHUNK_XZ - 1), lz = z & (CHUNK_XZ - 1);
+  int idx = voxel_index(lx, y, lz);
+  if (c->v[idx] == (uint8_t)b) return;
+  c->v[idx] = (uint8_t)b;
+  delta_record(w, x, y, z, b);
+  if (b != BLK_AIR && y + 1 > c->top) c->top = (int16_t)(y + 1);
+  c->dirty = 1;
+  /* faces on the seam belong to the neighbour's mesh too */
+  if (lx == 0) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ - 1, z / CHUNK_XZ);
+    if (n && n->gen) n->dirty = 1;
+  }
+  if (lx == CHUNK_XZ - 1) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ + 1, z / CHUNK_XZ);
+    if (n && n->gen) n->dirty = 1;
+  }
+  if (lz == 0) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ, z / CHUNK_XZ - 1);
+    if (n && n->gen) n->dirty = 1;
+  }
+  if (lz == CHUNK_XZ - 1) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ, z / CHUNK_XZ + 1);
+    if (n && n->gen) n->dirty = 1;
+  }
+}
+
+/* Replay saved edits that fall inside this column, once terrain and features
+ * exist. This is what makes an edit survive its chunk being unloaded and
+ * generated again later. */
+static void world_apply_edits(World *w, int cx, int cz) {
+  if (!w->deltas.count) return;
+  Chunk *c = world_chunk(w, cx, cz);
+  if (!c || !c->v) return;
+  int ox = cx * CHUNK_XZ, oz = cz * CHUNK_XZ;
+  int cursor;
+  world_deltas_iter_start(w, &cursor);
+  int x, y, z;
+  Block b;
+  while (world_deltas_next(w, &cursor, &x, &y, &z, &b)) {
+    if (x < ox || x >= ox + CHUNK_XZ || z < oz || z >= oz + CHUNK_XZ) continue;
+    if (y < 0 || y >= w->height) continue;
+    c->v[voxel_index(x & (CHUNK_XZ - 1), y, z & (CHUNK_XZ - 1))] = (uint8_t)b;
+    if (b != BLK_AIR && y + 1 > c->top) c->top = (int16_t)(y + 1);
+  }
+}
+
 bool world_generate_chunk(World *w, int cx, int cz) {
   Chunk *c = world_chunk(w, cx, cz);
   if (!c || c->gen) return false;
@@ -370,6 +538,7 @@ bool world_generate_chunk(World *w, int cx, int cz) {
   }
 
   c->top = (int16_t)top;
+  world_apply_edits(w, cx, cz);
   c->gen = 1;
   c->dirty = 1;
   w->gen_count++;
