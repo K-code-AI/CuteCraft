@@ -683,7 +683,7 @@ static void draw_help(Game *g) {
   hud_text_centered(h, "CONTROLS", top, 2, 0.98f, 0.62f, 0.20f, 1.0f);
 
   static const char *kLeft[] = {"WASD   MOVE", "MOUSE  LOOK", "SPACE  JUMP / UP",
-                                "SHIFT  SNEAK / DOWN", "E      BREAK", "Q      PLACE"};
+                                "SHIFT  SNEAK, TOGGLES", "E      BREAK", "Q      PLACE"};
   static const char *kRight[] = {"F      FLY", "C      VIEW", "Z V    BLOCKS",
                                  "ESC    MENU", "H      HELP", "TAB    MOUSE"};
   int ly = top + 24;
@@ -693,10 +693,13 @@ static void draw_help(Game *g) {
   }
 
   int py = ly + 6 * 12 + 14;
-  hud_text_centered(h, "PAD: STICK MOVE   RSTICK LOOK", py, 1, 0.8f, 0.85f, 0.88f, 1.0f);
-  hud_text_centered(h, "A JUMP  B BACK  X BREAK  Y PLACE", py + 12, 1, 0.8f, 0.85f, 0.88f, 1.0f);
-  hud_text_centered(h, "L/R SHOULDER BREAK/PLACE  SELECT FLY", py + 24, 1, 0.8f, 0.85f, 0.88f, 1.0f);
-  hud_text_centered(h, "DPAD BLOCKS  L3 HELP  START MENU", py + 36, 1, 0.8f, 0.85f, 0.88f, 1.0f);
+  hud_text_centered(h, "PAD: L STICK MOVE   R STICK LOOK", py, 1, 0.8f, 0.85f, 0.88f, 1.0f);
+  hud_text_centered(h, "A JUMP / UP   B SNEAK, TOGGLES / DOWN", py + 12, 1, 0.8f, 0.85f, 0.88f,
+                    1.0f);
+  hud_text_centered(h, "L1 PLACE   R1 BREAK   X FLY   SELECT VIEW", py + 24, 1, 0.8f, 0.85f, 0.88f,
+                    1.0f);
+  hud_text_centered(h, "DPAD PICK BLOCK   L3 HELP   START MENU", py + 36, 1, 0.8f, 0.85f, 0.88f,
+                    1.0f);
 
   hud_text_centered(h, "H OR B CLOSES", hh - 78, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 }
@@ -738,8 +741,11 @@ static void draw_hud(Game *g) {
 
   int hours = (int)(g->time_of_day * 24.0f);
   int mins = (int)(fmodf(g->time_of_day * 24.0f, 1.0f) * 60.0f);
-  snprintf(buf, sizeof(buf), "%02d:%02d  %s%s", hours, mins,
-           g->player.flying ? "FLY" : "WALK", g->player.third_person ? "  3RD" : "  1ST");
+  /* Crouching is a mode you stay in now, so the screen says so: on a pad there is no
+     key still held down to remind you, and a slow walk with no reason reads as a bug. */
+  snprintf(buf, sizeof(buf), "%02d:%02d  %s%s%s", hours, mins,
+           g->player.flying ? "FLY" : "WALK", g->player.third_person ? "  3RD" : "  1ST",
+           g->player.sneak ? "  CROUCH" : "");
   hud_text_shadow(h, buf, 6, 26, 1, 0.85f, 0.9f, 0.85f, 0.85f);
 
   snprintf(buf, sizeof(buf), "%d ANIMALS", herd_live(&g->herd));

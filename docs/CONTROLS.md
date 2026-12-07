@@ -10,11 +10,11 @@ keyboard is for building and testing on a desktop.
 | Walk forward / back | `W` `S` or `↑` `↓` | — | Left stick |
 | Strafe | `A` `D` or `←` `→` | — | Left stick |
 | Jump, or rise while flying | `Space` | — | `A` |
-| Sneak, or sink while flying | `Left Shift` | — | `B` |
-| Break block | `E` | Left click | `X` or `R1` |
-| Place block | `Q` | Right click | `Y` or `L1` |
-| Toggle creative flight | `F` | — | `Select` |
-| Switch 1st / 3rd person | `C` | — | Right stick click |
+| Toggle sneak; or sink while flying | `Left Shift` | — | `B` |
+| Break block | `E` | Left click | `R1` |
+| Place block | `Q` | Right click | `L1` |
+| Toggle creative flight | `F` | — | `X` |
+| Switch 1st / 3rd person | `C` | — | `Select` |
 | Previous / next block | `Z` `V` | Wheel | D-pad left / right |
 | Jump to a hotbar slot | `1`–`9`, `0`, `-`, `=` (the first twelve) | — | — |
 | Menu, save and quit | `Esc` | — | `Start` |
@@ -30,6 +30,12 @@ Looking around is the right stick on the pad and the mouse on desktop, once the 
 grabbed with `Tab` or a left click. D-pad left and right are the hotbar by default; set
 `dpad_look = true` in the config to use the D-pad for looking instead, which some players
 prefer on a small screen.
+
+Sneaking is a mode, not a hold: one press of `B` crouches and the next stands back up, so
+the thumb that crouches is free to steer, and the HUD shows `CROUCH` while it is on. While
+flying the same button sinks and is read as a hold, because flight already frees the other
+thumb for the stick. The dig and build buttons sit on the shoulders, where the index
+fingers rest, leaving the thumbs to walk and look.
 
 A pad SDL has no mapping for is not lost. The game loads a `gamecontrollerdb.txt` from
 beside its own binary, the working directory, `/usr/config/SDL-GameControllerDB/` and

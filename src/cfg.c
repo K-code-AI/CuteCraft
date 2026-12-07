@@ -160,20 +160,20 @@ void cfg_defaults(Config *c) {
     c->binds[i].key = 0;
     c->binds[i].key2 = 0;
   }
+  /* Shape of the handheld: the dig and build buttons go on the shoulders, because those
+     are the two your index fingers already rest on while the thumbs do the walking and
+     looking. Everything else sits on the face where a thumb can reach it mid-stride.
+     Y, the triggers and the stick clicks stay empty for a remap to fill. */
   c->binds[ACT_JUMP].btn = 0;   c->binds[ACT_JUMP].key = 32;      /* A / space */
-  c->binds[ACT_SNEAK].btn = 1;   c->binds[ACT_SNEAK].key = 0x400000E1; /* B / left shift */
-  c->binds[ACT_BREAK].btn = 2;   c->binds[ACT_BREAK].btn2 = 10;   /* X, R1 */
-  c->binds[ACT_BREAK].key = 'e'; /* mouse left is bound in input.c as well */
-  c->binds[ACT_PLACE].btn = 3;   c->binds[ACT_PLACE].btn2 = 9;    /* Y, L1 */
-  c->binds[ACT_PLACE].key = 'q';
-  c->binds[ACT_FLY].btn = 4;     /* SELECT toggles fly on the device... */
-  c->binds[ACT_FLY].key = 'f';
-  c->binds[ACT_VIEW].btn = 8;    c->binds[ACT_VIEW].key = 'c';    /* R3 stick click */
-  c->binds[ACT_VIEW].btn2 = 5;
-  c->binds[ACT_PREV].btn = 13;   c->binds[ACT_PREV].key = 'z';    /* dpad left */
-  c->binds[ACT_NEXT].btn = 14;   c->binds[ACT_NEXT].key = 'v';    /* dpad right */
-  c->binds[ACT_MENU].btn = 6;    c->binds[ACT_MENU].key = 27;     /* START / esc */
-  c->binds[ACT_HELP].btn2 = 7;   c->binds[ACT_HELP].key = 'h';    /* L3 stick click */
+  c->binds[ACT_SNEAK].btn = 1;  c->binds[ACT_SNEAK].key = 0x400000E1; /* B / left shift */
+  c->binds[ACT_BREAK].btn = 10; c->binds[ACT_BREAK].key = 'e';    /* R1; mouse left too */
+  c->binds[ACT_PLACE].btn = 9;  c->binds[ACT_PLACE].key = 'q';    /* L1; mouse right too */
+  c->binds[ACT_FLY].btn = 2;    c->binds[ACT_FLY].key = 'f';      /* X / f */
+  c->binds[ACT_VIEW].btn = 4;   c->binds[ACT_VIEW].key = 'c';     /* SELECT / c */
+  c->binds[ACT_PREV].btn = 13;  c->binds[ACT_PREV].key = 'z';     /* dpad: the block bar */
+  c->binds[ACT_NEXT].btn = 14;  c->binds[ACT_NEXT].key = 'v';
+  c->binds[ACT_MENU].btn = 6;   c->binds[ACT_MENU].key = 27;      /* START / esc */
+  c->binds[ACT_HELP].btn = 7;   c->binds[ACT_HELP].key = 'h';     /* L3 stick click */
   c->binds[ACT_QUIT].key = 'x';   /* keyboard only; device quits from the menu */
 }
 
@@ -211,18 +211,21 @@ bool cfg_load(Config *c, const char *path) {
       Action a = action_by_name(key + 7, ACT_COUNT);
       if (a == ACT_COUNT) continue;
       char *save = NULL;
-      int slot = 0;
+      /* Buttons fill the two button slots and keys fill the two key slots, each in the
+         order they appear. Counting them together meant "e, R1" put the key where the
+         second button belongs and left the rest of that line's meaning to chance. */
+      int nbtn = 0, nkey = 0;
       for (char *tok = strtok_r(val, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save)) {
         int b = button_by_name(tok);
         if (b >= -1) {
-          if (slot == 0) c->binds[a].btn = b; else if (slot == 1) c->binds[a].btn2 = b;
-          slot++;
+          if (nbtn == 0) c->binds[a].btn = b; else if (nbtn == 1) c->binds[a].btn2 = b;
+          nbtn++;
           continue;
         }
         int k = key_by_name(tok);
         if (k >= 0) {
-          if (slot == 0) c->binds[a].key = k; else c->binds[a].key2 = k;
-          slot++;
+          if (nkey == 0) c->binds[a].key = k; else c->binds[a].key2 = k;
+          nkey++;
         }
       }
       applied++;
@@ -305,14 +308,15 @@ bool cfg_write_template(const char *path) {
       "autosave = 90\n"
       "show_fps = 1\n"
       "\n"
-      "# Controls. Buttons: a b x y l1 r1 l2 r2 l3 r3 start back dpad_up dpad_down dpad_left dpad_right\n"
+      "# Controls. Buttons: a b x y l1 r1 l3 r3 start back guide dpad_up dpad_down dpad_left dpad_right\n"
       "# Keys: single characters, or space tab enter esc up down left right none\n"
+      "# A mouse digs with the left button and builds with the right, always, whatever is set here.\n"
       "action_jump = A, space\n"
       "action_sneak = B, lshift\n"
-      "action_break = X, R1, e\n"
-      "action_place = Y, L1, q\n"
-      "action_fly = SELECT, f\n"
-      "action_view = R3, c\n"
+      "action_break = R1, e\n"
+      "action_place = L1, q\n"
+      "action_fly = X, f\n"
+      "action_view = SELECT, c\n"
       "action_prev = dpad_left, z\n"
       "action_next = dpad_right, v\n"
       "action_menu = START, esc\n"

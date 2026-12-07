@@ -43,6 +43,7 @@ void player_init(Player *p, const World *w) {
   p->flying = false;
   p->third_person = false;
   p->sneak = false;
+  p->sneak_locked = false;
   p->walk_phase = 0.0f;
   p->speed01 = 0.0f;
   p->sel = 0;
@@ -101,7 +102,13 @@ void player_update(Player *p, const World *w, const Intent *in, float dt) {
   if (in->press[ACT_VIEW]) p->third_person = !p->third_person;
   if (in->press[ACT_FLY]) p->flying = !p->flying;
 
-  p->sneak = in->act[ACT_SNEAK] && !p->flying;
+  /* Crouching is a mode you switch into, not a button you have to keep pinned. On the
+     handheld the thumb that holds B is the thumb that steers, so an earlier design where
+     sneaking meant holding the key cost you the ability to walk while small. One press
+     settles down, the next stands up. In flight the same button still means down, and is
+     read held there, because flying already frees the other thumb for the stick. */
+  if (in->press[ACT_SNEAK] && !p->flying) p->sneak_locked = !p->sneak_locked;
+  p->sneak = p->sneak_locked && !p->flying;
 
   /* --- horizontal wish direction --- */
   float fx = -sinf(p->yaw), fz = -cosf(p->yaw);

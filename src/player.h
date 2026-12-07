@@ -25,6 +25,7 @@ typedef struct {
   bool flying;
   bool third_person;
   bool sneak;
+  bool sneak_locked; /* the pressed-and-released half of `sneak`: crouching is a mode */
   float walk_phase;
   float speed01; /* 0..1 of walking speed, drives the leg animation */
 
