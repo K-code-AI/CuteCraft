@@ -11,12 +11,48 @@ Config cfg;
 static char g_dir[512] = ".";
 
 const WorldSpec *world_spec(WorldPreset p) {
-  static const WorldSpec specs[WP_COUNT] = {
+  /* Not const: the fourth row is the size the player dialled in on the New World
+   * page. The three shipped presets are never written to. */
+  static WorldSpec specs[WP_COUNT] = {
       {"small", 96, 48, 96, 72, 17, 9.0f, 6.0f, 0.17f},
       {"medium", 128, 64, 128, 96, 22, 13.0f, 13.0f, 0.14f},
       {"large", 192, 64, 192, 80, 22, 16.0f, 19.0f, 0.12f},
+      {"custom", 128, 64, 128, 96, 22, 13.0f, 13.0f, 0.14f},
   };
   return &specs[fox_clampi((int)p, 0, WP_COUNT - 1)];
+}
+
+void world_spec_clamp_custom(int *sx, int *sy, int *sz) {
+  /* Sides snap down to whole chunks: a ragged edge column would generate and
+   * mesh a partial chunk for nothing, and the mesher reads its neighbours. */
+  if (*sx < CUSTOM_SIDE_MIN) *sx = CUSTOM_SIDE_MIN;
+  if (*sx > CUSTOM_SIDE_MAX) *sx = CUSTOM_SIDE_MAX;
+  *sx = (*sx / CUSTOM_STEP) * CUSTOM_STEP;
+  if (*sz < CUSTOM_SIDE_MIN) *sz = CUSTOM_SIDE_MIN;
+  if (*sz > CUSTOM_SIDE_MAX) *sz = CUSTOM_SIDE_MAX;
+  *sz = (*sz / CUSTOM_STEP) * CUSTOM_STEP;
+  if (*sy < CUSTOM_HEIGHT_MIN) *sy = CUSTOM_HEIGHT_MIN;
+  if (*sy > CUSTOM_HEIGHT_MAX) *sy = CUSTOM_HEIGHT_MAX;
+}
+
+void world_spec_set_custom(int sx, int sy, int sz) {
+  world_spec_clamp_custom(&sx, &sy, &sz);
+  WorldSpec *c = (WorldSpec *)world_spec(WP_CUSTOM);
+  c->sx = sx;
+  c->sy = sy;
+  c->sz = sz;
+  c->view_dist = 96; /* the medium sight: a wide box is already a long walk */
+  /* The water line rides along with the height, so a 32-tall world is not born
+   * dry: the medium preset's line of 22 would flood only its lowest third. */
+  c->water_y = (sy * 22) / 64;
+  if (c->water_y < 6) c->water_y = 6;
+}
+
+void world_spec_custom(int *sx, int *sy, int *sz) {
+  const WorldSpec *c = world_spec(WP_CUSTOM);
+  *sx = c->sx;
+  *sy = c->sy;
+  *sz = c->sz;
 }
 
 WorldPreset world_preset_by_name(const char *name, WorldPreset fallback) {
