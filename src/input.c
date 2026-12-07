@@ -1,3 +1,13 @@
+/* Two ways to reach a gamepad.
+ *
+ * SDL's game controller layer only opens a pad it has a mapping for, and a mapping
+ * is a vendor/product line in a database. EmuELEC keeps one at
+ * /usr/config/SDL-GameControllerDB/gamecontrollerdb.txt and PortMaster ships
+ * another; neither is loaded by SDL on its own. Until a line matches, an ordinary
+ * pad - an 8BitDo on a desktop, the R36S play_joystick - is simply invisible here.
+ * So: load whatever database we can find, and if the device is still unmapped talk
+ * to it raw through the plain Linux button and axis order. */
+
 #include "input.h"
 #include "util.h"
 
@@ -5,49 +15,155 @@
 #include <string.h>
 
 static SDL_GameController *g_pad = NULL;
+static SDL_Joystick *g_raw = NULL;
+static int g_raw_axes, g_raw_buttons, g_raw_hats;
+
 static bool g_capture = false;
+static float g_dt = 1.0f / 60.0f;
+
+/* Intent is rebuilt from scratch every frame, so "was it already down" cannot be
+ * read off it. It has to be remembered here: asking the fresh Intent was what made
+ * one press of a held key look like sixty. */
+static bool g_held[ACT_COUNT];
 
 /* Last frame's cursor input, so menus get edges rather than a held direction. */
 static bool g_nav_up, g_nav_down, g_nav_left, g_nav_right;
 
+/* logical SDL_GameControllerButton -> button number on a plain evdev pad, which is
+ * the order the kernel hands out: A B X Y, LB RB LT RT, Back Start L3 R3, dpad. */
+static const int k_raw_btn[15] = {
+    /*  A  */ 0,     /*  B  */ 1, /*  X  */ 2,     /*  Y  */ 3,
+    /* BACK*/ 8,     /*GUIDE*/ -1,/* START*/ 9,    /* L3  */ 10,
+    /* R3  */ 11,    /*  LB */ 4, /*  RB */ 5,     /* UP  */ 12,
+    /* DOWN*/ 13,    /* LEFT*/ 14,/* RIGHT*/ 15};
+
+static int load_controller_db(void) {
+  char beside[512];
+  int n = 0;
+  const char *try_paths[4];
+  const char *base = SDL_GetBasePath();
+  if (base && snprintf(beside, sizeof(beside), "%sgamecontrollerdb.txt", base) > 0)
+    try_paths[n++] = beside;
+  try_paths[n++] = "gamecontrollerdb.txt";
+  try_paths[n++] = "/usr/config/SDL-GameControllerDB/gamecontrollerdb.txt";
+  try_paths[n++] = "/storage/roms/ports/PortMaster/gamecontrollerdb.txt";
+
+  for (int i = 0; i < n; ++i) {
+    int added = SDL_GameControllerAddMappingsFromFile(try_paths[i]);
+    if (added > 0) {
+      fox_log("gamepad: %d mappings from %s", added, try_paths[i]);
+      return added;
+    }
+  }
+  fox_log("gamepad: no controller database found, using the generic layout");
+  return 0;
+}
+
+static void close_pad(void) {
+  if (g_pad) SDL_GameControllerClose(g_pad);
+  if (g_raw) SDL_JoystickClose(g_raw);
+  g_pad = NULL;
+  g_raw = NULL;
+  g_raw_axes = g_raw_buttons = g_raw_hats = 0;
+}
+
+static bool open_raw(int index) {
+  g_raw = SDL_JoystickOpen(index);
+  if (!g_raw) return false;
+  g_raw_axes = SDL_JoystickNumAxes(g_raw);
+  g_raw_buttons = SDL_JoystickNumButtons(g_raw);
+  g_raw_hats = SDL_JoystickNumHats(g_raw);
+  fox_log("gamepad: %s, unmapped - %d axes, %d buttons, %d hats on the generic layout",
+          SDL_JoystickName(g_raw), g_raw_axes, g_raw_buttons, g_raw_hats);
+  return true;
+}
+
 static void open_first_pad(void) {
-  if (g_pad) return;
+  if (g_pad || g_raw) return;
   int n = SDL_NumJoysticks();
+  /* Mapped first: a database entry knows which stick is which. The handheld reports
+     a play_joystick with no vendor id, so the raw path below is the usual one there. */
   for (int i = 0; i < n; ++i) {
     if (!SDL_IsGameController(i)) continue;
     g_pad = SDL_GameControllerOpen(i);
     if (g_pad) {
-      fox_log("gamepad: %s", SDL_GameControllerName(g_pad));
-      break;
+      fox_log("gamepad: %s (mapped)", SDL_GameControllerName(g_pad));
+      return;
     }
   }
-  if (!g_pad) fox_log("gamepad: none found, using keyboard");
+  for (int i = 0; i < n; ++i) {
+    if (SDL_IsGameController(i)) continue; /* already tried above */
+    if (open_raw(i)) return;
+  }
+  if (n == 0) fox_log("gamepad: none found, using keyboard");
 }
 
 void input_init(void) {
+  load_controller_db();
   open_first_pad();
 }
 
-void input_shutdown(void) {
-  if (g_pad) SDL_GameControllerClose(g_pad);
-  g_pad = NULL;
-}
+void input_shutdown(void) { close_pad(); }
 
-bool input_has_controller(void) { return g_pad != NULL; }
+bool input_has_controller(void) { return g_pad != NULL || g_raw != NULL; }
 
 void input_set_mouse_capture(bool on) {
   g_capture = on;
   SDL_SetRelativeMouseMode(on ? SDL_TRUE : SDL_FALSE);
 }
 
-void input_new_frame(float dt) {
-  (void)dt;
+void input_new_frame(float dt) { g_dt = dt > 0.0f ? dt : 1.0f / 60.0f; }
+
+/* --------------------------------------------------------------- pad access */
+
+static bool pad_button(int logical) {
+  if (logical < 0) return false;
+  if (g_pad) return SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)logical) != 0;
+  if (!g_raw) return false;
+  /* Many small pads report the dpad as a hat rather than four buttons. */
+  if (logical >= 11 && logical <= 14 && g_raw_hats > 0) {
+    static const Uint8 want[4] = {SDL_HAT_UP, SDL_HAT_DOWN, SDL_HAT_LEFT, SDL_HAT_RIGHT};
+    if (SDL_JoystickGetHat(g_raw, 0) & want[logical - 11]) return true;
+  }
+  if (logical >= (int)(sizeof(k_raw_btn) / sizeof(k_raw_btn[0]))) return false;
+  int raw = k_raw_btn[logical];
+  return raw >= 0 && raw < g_raw_buttons && SDL_JoystickGetButton(g_raw, raw) != 0;
 }
 
-static void press_action(Intent *in, Action a, bool down) {
-  if (a < 0 || a >= ACT_COUNT) return;
-  if (down && !in->act[a]) in->press[a] = true;
-  in->act[a] = down;
+static float pad_axis(int logical) {
+  if (g_pad) return (float)SDL_GameControllerGetAxis(g_pad, (SDL_GameControllerAxis)logical) / 32767.0f;
+  if (!g_raw) return 0.0f;
+  int raw = -1;
+  switch (logical) {
+    case SDL_CONTROLLER_AXIS_LEFTX: raw = 0; break;
+    case SDL_CONTROLLER_AXIS_LEFTY: raw = 1; break;
+    case SDL_CONTROLLER_AXIS_RIGHTX: raw = g_raw_axes > 2 ? 2 : -1; break;
+    case SDL_CONTROLLER_AXIS_RIGHTY: raw = g_raw_axes > 3 ? 3 : -1; break;
+    /* Two-axis sticks only: the right stick is not there, so nothing is pressed. */
+    case SDL_CONTROLLER_AXIS_TRIGGERLEFT: raw = g_raw_axes > 4 ? 4 : -1; break;
+    case SDL_CONTROLLER_AXIS_TRIGGERRIGHT: raw = g_raw_axes > 5 ? 5 : -1; break;
+    default: break;
+  }
+  if (raw < 0 || raw >= g_raw_axes) return 0.0f;
+  return (float)SDL_JoystickGetAxis(g_raw, raw) / 32767.0f;
+}
+
+static bool mouse_button(Uint8 which) {
+  if (SDL_GetMouseState(NULL, NULL) & which) return true;
+  return false;
+}
+
+/* ------------------------------------------------------------------ pumping */
+
+static void set_down(Intent *in, Action a) {
+  if (a >= 0 && a < ACT_COUNT) in->act[a] = true;
+}
+
+static void resolve_edges(Intent *in) {
+  for (int a = 0; a < ACT_COUNT; ++a) {
+    in->press[a] = in->act[a] && !g_held[a];
+    g_held[a] = in->act[a];
+  }
 }
 
 static bool key_down(int key) {
@@ -62,20 +178,35 @@ static bool key_down(int key) {
 bool input_pump(Intent *in) {
   memset(in, 0, sizeof(*in));
   in->hotbar_pick = -1;
+  in->dt = g_dt;
+  in->mouse_captured = g_capture;
   SDL_Event e;
   while (SDL_PollEvent(&e)) {
     switch (e.type) {
       case SDL_QUIT:
-        in->quit = true;
-        break;
       case SDL_APP_TERMINATING:
         in->quit = true;
         break;
       case SDL_CONTROLLERDEVICEADDED:
+      case SDL_JOYDEVICEADDED:
+        /* A pad hot-plugged after boot: whatever is unmapped today may be the one
+         * the player just plugged in, so look again from the top. */
+        close_pad();
         open_first_pad();
         break;
+      case SDL_CONTROLLERDEVICEREMOVED:
+      case SDL_JOYDEVICEREMOVED: {
+        SDL_JoystickID id = (e.type == SDL_CONTROLLERDEVICEREMOVED) ? e.cdevice.which
+                                                                     : e.jdevice.which;
+        SDL_Joystick *now = g_pad ? SDL_GameControllerGetJoystick(g_pad) : g_raw;
+        if (now && SDL_JoystickInstanceID(now) == id) {
+          close_pad();
+          open_first_pad();
+        }
+        break;
+      }
       case SDL_KEYDOWN:
-        if (e.key.repeat) break;
+        if (e.key.repeat) break; /* auto-repeat is the OS's, not sixty presses a second */
         if (e.key.keysym.sym == SDLK_TAB) {
           input_set_mouse_capture(!g_capture);
           break;
@@ -89,54 +220,9 @@ bool input_pump(Intent *in) {
         } else if (e.key.keysym.sym == SDLK_EQUALS) {
           in->hotbar_pick = 11;
         }
-        for (int a = 0; a < ACT_COUNT; ++a) {
-          const Bind *b = &cfg.binds[a];
-          if ((b->key && b->key == e.key.keysym.sym) || (b->key2 && b->key2 == e.key.keysym.sym))
-            press_action(in, (Action)a, true);
-        }
-        break;
-      case SDL_KEYUP:
-        for (int a = 0; a < ACT_COUNT; ++a) {
-          const Bind *b = &cfg.binds[a];
-          bool was = (b->key && b->key == e.key.keysym.sym) || (b->key2 && b->key2 == e.key.keysym.sym);
-          if (was) {
-            /* recompute from keyboard state so two keys on one action behave */
-            bool still = key_down(b->key) || key_down(b->key2);
-            press_action(in, (Action)a, still);
-          }
-        }
-        break;
-      case SDL_CONTROLLERBUTTONDOWN:
-        for (int a = 0; a < ACT_COUNT; ++a) {
-          const Bind *b = &cfg.binds[a];
-          if (b->btn == e.cbutton.button || b->btn2 == e.cbutton.button)
-            press_action(in, (Action)a, true);
-        }
-        break;
-      case SDL_CONTROLLERBUTTONUP:
-        for (int a = 0; a < ACT_COUNT; ++a) {
-          const Bind *b = &cfg.binds[a];
-          if (b->btn == e.cbutton.button || b->btn2 == e.cbutton.button) {
-            bool still = false;
-            if (g_pad) {
-              if (b->btn >= 0 && SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b->btn))
-                still = true;
-              if (b->btn2 >= 0 && SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b->btn2))
-                still = true;
-            }
-            still = still || key_down(b->key) || key_down(b->key2);
-            press_action(in, (Action)a, still);
-          }
-        }
         break;
       case SDL_MOUSEBUTTONDOWN:
         if (!g_capture && e.button.button == SDL_BUTTON_LEFT) input_set_mouse_capture(true);
-        if (e.button.button == SDL_BUTTON_LEFT) press_action(in, ACT_BREAK, true);
-        if (e.button.button == SDL_BUTTON_RIGHT) press_action(in, ACT_PLACE, true);
-        break;
-      case SDL_MOUSEBUTTONUP:
-        if (e.button.button == SDL_BUTTON_LEFT) press_action(in, ACT_BREAK, key_down(SDLK_LSHIFT));
-        if (e.button.button == SDL_BUTTON_RIGHT) press_action(in, ACT_PLACE, false);
         break;
       case SDL_MOUSEWHEEL:
         if (e.wheel.y > 0) in->hotbar_pick = -2; /* handled below as "previous" */
@@ -147,44 +233,39 @@ bool input_pump(Intent *in) {
     }
   }
 
-  /* --- held keyboard buttons (movement is sampled, not event driven) --- */
+  /* --- held state, sampled rather than event driven ---
+   * Nothing above records a press: keys, pad buttons and the mouse are all read
+   * from current state here, so a key that is still down stays down and one that
+   * is not stops, no matter which of the three reported it last. */
   for (int a = 0; a < ACT_COUNT; ++a) {
     const Bind *b = &cfg.binds[a];
-    bool down = key_down(b->key) || key_down(b->key2);
-    if (g_pad) {
-      if (b->btn >= 0 && SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b->btn))
-        down = true;
-      if (b->btn2 >= 0 && SDL_GameControllerGetButton(g_pad, (SDL_GameControllerButton)b->btn2))
-        down = true;
-    }
-    press_action(in, (Action)a, down);
+    if (key_down(b->key) || key_down(b->key2)) set_down(in, (Action)a);
+    if (pad_button(b->btn) || pad_button(b->btn2)) set_down(in, (Action)a);
   }
+  if (mouse_button(SDL_BUTTON_LMASK)) set_down(in, ACT_BREAK);
+  if (mouse_button(SDL_BUTTON_RMASK)) set_down(in, ACT_PLACE);
+  resolve_edges(in);
 
   /* --- analog --- */
   float mx = 0.0f, mz = 0.0f, lx = 0.0f, ly = 0.0f;
-  float a0 = 0.0f, a1 = 0.0f; /* left stick for the menu cursor */
-  if (g_pad) {
-    a0 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTX) / 32767.0f;
-    a1 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_LEFTY) / 32767.0f;
-    float a2 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_RIGHTX) / 32767.0f;
-    float a3 = (float)SDL_GameControllerGetAxis(g_pad, SDL_CONTROLLER_AXIS_RIGHTY) / 32767.0f;
-    if (cfg.swap_sticks) {
-      float t0 = a0, t1 = a1;
-      a0 = a2; a1 = a3; a2 = t0; a3 = t1;
-    }
-    float dm = cfg.deadzone_move, dl = cfg.deadzone_look;
-    if (fabsf(a0) > dm) mx += a0;
-    if (fabsf(a1) > dm) mz += -a1;
-    if (fabsf(a2) > dl) lx += a2;
-    if (fabsf(a3) > dl) ly += -a3;
-    if (cfg.invert_y) ly = -ly;
-    if (cfg.invert_x) lx = -lx;
-    if (cfg.dpad_look) {
-      if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) lx -= 1.0f;
-      if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) lx += 1.0f;
-      if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_UP)) ly += 1.0f;
-      if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) ly -= 1.0f;
-    }
+  float a0 = pad_axis(SDL_CONTROLLER_AXIS_LEFTX), a1 = pad_axis(SDL_CONTROLLER_AXIS_LEFTY);
+  float a2 = pad_axis(SDL_CONTROLLER_AXIS_RIGHTX), a3 = pad_axis(SDL_CONTROLLER_AXIS_RIGHTY);
+  if (cfg.swap_sticks) {
+    float t0 = a0, t1 = a1;
+    a0 = a2; a1 = a3; a2 = t0; a3 = t1;
+  }
+  float dm = cfg.deadzone_move, dl = cfg.deadzone_look;
+  if (fabsf(a0) > dm) mx += a0;
+  if (fabsf(a1) > dm) mz += -a1;
+  if (fabsf(a2) > dl) lx += a2;
+  if (fabsf(a3) > dl) ly += -a3;
+  if (cfg.invert_y) ly = -ly;
+  if (cfg.invert_x) lx = -lx;
+  if (cfg.dpad_look) {
+    if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) lx -= 1.0f;
+    if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) lx += 1.0f;
+    if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_UP)) ly += 1.0f;
+    if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) ly -= 1.0f;
   }
 
   /* Keyboard movement. The pad feeds an analog stick, keys feed the same axes at full
@@ -194,31 +275,32 @@ bool input_pump(Intent *in) {
   if (key_down('d') || key_down(SDLK_RIGHT)) mx += 1.0f;
   if (key_down('a') || key_down(SDLK_LEFT)) mx -= 1.0f;
 
+  /* Mouse turning is a displacement for this frame, not a rate, so it joins after
+     the sticks are scaled by dt below. Pushing the mouse down looks down. */
+  float m_dx = 0.0f, m_dy = 0.0f;
   if (g_capture) {
     int mdx = 0, mdy = 0;
     SDL_GetRelativeMouseState(&mdx, &mdy);
     float ms = cfg.look_sens_x / 260.0f;
-    lx += (float)mdx * ms;
-    ly += (float)mdy * ms * (cfg.invert_y ? -1.0f : 1.0f);
+    m_dx = (float)mdx * ms;
+    m_dy = (float)-mdy * ms * (cfg.invert_y ? -1.0f : 1.0f);
   }
 
   in->move_x = fox_clampf(mx, -1.0f, 1.0f);
   in->move_z = fox_clampf(mz, -1.0f, 1.0f);
-  in->look_x = lx * cfg.look_sens_x * in->dt;
-  in->look_y = ly * cfg.look_sens_y * in->dt;
+  in->look_x = lx * cfg.look_sens_x * g_dt + m_dx;
+  in->look_y = ly * cfg.look_sens_y * g_dt + m_dy;
 
   /* --- menu cursor: dpad or left stick on the pad, arrows and W/S on keys --- */
   bool nu = false, nd = false, nl = false, nr = false;
-  if (g_pad) {
-    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_UP)) nu = true;
-    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_DOWN)) nd = true;
-    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) nl = true;
-    if (SDL_GameControllerGetButton(g_pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) nr = true;
-    if (a0 <= -0.6f) nl = true;
-    if (a0 >= 0.6f) nr = true;
-    if (a1 >= 0.6f) nu = true; /* a1 is un-inverted left stick Y, up is positive */
-    if (a1 <= -0.6f) nd = true;
-  }
+  if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_UP)) nu = true;
+  if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) nd = true;
+  if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) nl = true;
+  if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) nr = true;
+  if (a0 <= -0.6f) nl = true;
+  if (a0 >= 0.6f) nr = true;
+  if (a1 >= 0.6f) nu = true; /* a1 is un-inverted left stick Y, up is positive */
+  if (a1 <= -0.6f) nd = true;
   if (key_down(SDLK_UP) || key_down('w')) nu = true;
   if (key_down(SDLK_DOWN) || key_down('s')) nd = true;
   if (key_down(SDLK_LEFT)) nl = true;
