@@ -794,7 +794,19 @@ void game_draw(Game *g) {
   game_camera(g);
   cam = g->cam;
 
-  const vec3 *fc = &g->sky.fog_color;
+  /* When the eye itself is under water the whole view shifts to a murky blue, so the
+     player knows at a glance they are submerged even when the surface is behind them
+     and nothing else in frame says water. The fog carries it into the distance and a
+     translucent wash lays it over everything close. */
+  bool submerged = world_get(&g->world, (int)floorf(cam.eye.x), (int)floorf(cam.eye.y),
+                             (int)floorf(cam.eye.z)) == BLK_WATER;
+  Sky sky = g->sky;
+  if (submerged) {
+    sky.fog_color = v3(0.05f, 0.20f, 0.38f);
+    if (sky.fog_density < 0.045f) sky.fog_density = 0.045f;
+  }
+
+  const vec3 *fc = &sky.fog_color;
   glClearColor(fc->x, fc->y, fc->z, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
@@ -803,7 +815,7 @@ void game_draw(Game *g) {
   m4_view(&view, cam.eye, cam.yaw, cam.pitch);
   m4_mul(&vp, &proj, &view);
 
-  g->draws_last_frame = renderer_draw_world(&g->rend, &g->world, &cam, &g->sky);
+  g->draws_last_frame = renderer_draw_world(&g->rend, &g->world, &cam, &sky);
 
   /* creatures: the fox herself plus whatever is wandering nearby. They are
    * simulated on a fixed step, so render them between the last two states. */
@@ -823,7 +835,7 @@ void game_draw(Game *g) {
   herd_submit(&g->herd, &g->world, &g->rend, g->sim_alpha);
   int chips = particles_submit(&g->fx, &g->rend);
 
-  int box_calls = renderer_draw_boxes(&g->rend, &vp, &cam.eye, &g->sky);
+  int box_calls = renderer_draw_boxes(&g->rend, &vp, &cam.eye, &sky);
   if (fox_log_verbose())
     fox_log("boxes: %d animals, %d chips, %d calls", herd_live(&g->herd), chips, box_calls);
   g->draws_last_frame += box_calls;
@@ -839,8 +851,16 @@ void game_draw(Game *g) {
     float dy = (float)g->player.ty + 0.5f - eye.y;
     float dz = (float)g->player.tz + 0.5f - eye.z;
     if (dx * dx + dy * dy + dz * dz > 1.44f)
-      renderer_draw_highlight(&g->rend, &vp, &cam.eye, &g->sky, g->player.tx, g->player.ty,
+      renderer_draw_highlight(&g->rend, &vp, &cam.eye, &sky, g->player.tx, g->player.ty,
                               g->player.tz);
+  }
+
+  /* The wash goes under the HUD so the clock and hotbar stay crisp above it. */
+  if (submerged) {
+    Hud *h = &g->hud;
+    hud_begin(h, &g->rend, g->screen_w, g->screen_h);
+    hud_rect(h, 0, 0, g->screen_w, g->screen_h, 0.10f, 0.35f, 0.62f, 0.28f);
+    hud_end(h);
   }
 
   draw_hud(g);
