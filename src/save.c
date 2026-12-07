@@ -16,7 +16,10 @@
 #include <strings.h>
 
 #define SAVE_MAGIC "foxcraft-save"
-#define SAVE_VERSION 1
+/* 2: the hotbar grew to twenty-one slots and the three colour swatches became
+ * the full wheel. Version 1 files still load; see save_block_alias. */
+#define SAVE_VERSION 2
+#define SAVE_FIRST_VERSION 1
 #define SAVE_NAME "foxcraft-save.txt"
 
 /* Upper bound on edits we are willing to read back. 200k voxels is a very long
@@ -128,6 +131,12 @@ static char *trim_line(char *s) {
   return s;
 }
 
+/* Names that older saves used before the colour wheel replaced them. */
+static const char *save_block_alias(const char *name) {
+  if (!strcmp(name, "TEAL")) return "BLUE-GREEN";
+  return name;
+}
+
 /* Parses the file into `out`. When out is NULL only the header is kept, which
  * is all the title screen needs to offer CONTINUE with the right preset. */
 static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, uint32_t *p_seed,
@@ -167,7 +176,7 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
         free(work);
         return false;
       }
-      if (ver != SAVE_VERSION) {
+      if (ver < SAVE_FIRST_VERSION || ver > SAVE_VERSION) {
         snprintf(msg, msg_len, "LOAD FAILED: save version %d", ver);
         free(work);
         return false;
@@ -197,7 +206,7 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
       char *tok = strtok(val, " ");
       int i = 0;
       while (tok && i < HOTBAR_SLOTS) {
-        hot[i++] = (int)block_by_name(tok);
+        hot[i++] = (int)block_by_name(save_block_alias(tok));
         tok = strtok(NULL, " ");
       }
     } else if (!strcmp(key, "select")) {
@@ -237,7 +246,10 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
   out->yaw = (float)yaw;
   out->pitch = (float)pitch;
   out->flying = flying != 0;
-  for (int i = 0; i < HOTBAR_SLOTS; ++i) out->hotbar[i] = hot[i];
+  /* A save written before a slot existed, or naming a block that has since
+   * been renamed away, falls back to the starter palette for that slot. */
+  for (int i = 0; i < HOTBAR_SLOTS; ++i)
+    out->hotbar[i] = (hot[i] != (int)BLK_AIR) ? hot[i] : k_hotbar_default[i];
   out->sel = fox_clampi(sel, 0, HOTBAR_SLOTS - 1);
   out->n_edits = nedit;
   return true;

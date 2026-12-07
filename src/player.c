@@ -21,6 +21,14 @@ static bool box_blocked(const World *w, vec3 p) {
   return false;
 }
 
+/* The starter kit: the natural blocks a build starts from, then the colour
+ * wheel in wheel order so the hotbar reads primary, secondary, tertiary. */
+const int k_hotbar_default[HOTBAR_SLOTS] = {
+    BLK_GRASS, BLK_DIRT, BLK_PLANK, BLK_LOG,   BLK_LEAVES, BLK_STONE, BLK_COBBLE,
+    BLK_SLATE, BLK_SAND, BLK_RED,   BLK_YELLOW, BLK_BLUE,   BLK_ORANGE, BLK_GREEN,
+    BLK_VIOLET, BLK_RED_ORANGE, BLK_YELLOW_ORANGE, BLK_YELLOW_GREEN, BLK_BLUE_GREEN,
+    BLK_BLUE_VIOLET, BLK_RED_VIOLET};
+
 void player_init(Player *p, const World *w) {
   float sp[3];
   world_find_spawn(w, sp);
@@ -39,20 +47,7 @@ void player_init(Player *p, const World *w) {
   p->target = BLK_AIR;
   p->act_cooldown = 0.0f;
   p->jump_edge_time = -10.0f;
-  for (int i = 0; i < HOTBAR_SLOTS; ++i) p->hotbar[i] = BLK_AIR;
-  /* a starter kit that matches the palette of the world */
-  p->hotbar[0] = BLK_GRASS;
-  p->hotbar[1] = BLK_DIRT;
-  p->hotbar[2] = BLK_PLANK;
-  p->hotbar[3] = BLK_LOG;
-  p->hotbar[4] = BLK_LEAVES;
-  p->hotbar[5] = BLK_STONE;
-  p->hotbar[6] = BLK_COBBLE;
-  p->hotbar[7] = BLK_SLATE;
-  p->hotbar[8] = BLK_SAND;
-  p->hotbar[9] = BLK_COLOR_A;
-  p->hotbar[10] = BLK_COLOR_B;
-  p->hotbar[11] = BLK_COLOR_C;
+  for (int i = 0; i < HOTBAR_SLOTS; ++i) p->hotbar[i] = k_hotbar_default[i];
 }
 
 vec3 player_eye(const Player *p) { return v3(p->pos.x, p->pos.y + P_EYE, p->pos.z); }

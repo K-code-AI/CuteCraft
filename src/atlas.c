@@ -276,16 +276,6 @@ static void paint_moon(T t) {
   }
 }
 
-static void paint_grit(T t) {
-  for (int y = 0; y < ATLAS_TILE; ++y)
-    for (int x = 0; x < ATLAS_TILE; ++x) {
-      float n = fox_hashf(x, y, 0, 555u);
-      if (n < 0.2f) continue;
-      int g = 120 + (int)(n * 110.0f);
-      tpx(t, x, y, g, g, g, 255);
-    }
-}
-
 static void paint_fur(T t, int r, int g, int b, int len) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
@@ -305,9 +295,21 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   T t;
   t.img = img;
 
-  t.tile = TL_COLOR_A; paint_color(t, 224, 122, 44);
-  t.tile = TL_COLOR_B; paint_color(t, 58, 168, 166);
-  t.tile = TL_COLOR_C; paint_color(t, 150, 96, 196);
+  /* primary */
+  t.tile = TL_RED; paint_color(t, 206, 44, 46);
+  t.tile = TL_YELLOW; paint_color(t, 236, 196, 40);
+  t.tile = TL_BLUE; paint_color(t, 48, 86, 196);
+  /* secondary */
+  t.tile = TL_ORANGE; paint_color(t, 230, 124, 36);
+  t.tile = TL_GREEN; paint_color(t, 58, 158, 64);
+  t.tile = TL_VIOLET; paint_color(t, 136, 66, 178);
+  /* tertiary */
+  t.tile = TL_RED_ORANGE; paint_color(t, 226, 78, 38);
+  t.tile = TL_YELLOW_ORANGE; paint_color(t, 240, 162, 34);
+  t.tile = TL_YELLOW_GREEN; paint_color(t, 150, 190, 48);
+  t.tile = TL_BLUE_GREEN; paint_color(t, 32, 150, 138);
+  t.tile = TL_BLUE_VIOLET; paint_color(t, 82, 64, 182);
+  t.tile = TL_RED_VIOLET; paint_color(t, 184, 54, 128);
   t.tile = TL_GRASS_TOP; paint_grass_top(t);
   t.tile = TL_GRASS_SIDE; paint_grass_side(t);
   t.tile = TL_DIRT; paint_dirt(t);
@@ -334,15 +336,11 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_DEER_CREAM; paint_fur(t, 226, 206, 178, 10);
   t.tile = TL_DEER_HOOF; tgrain(t, 62, 52, 46, 6);
   t.tile = TL_TAIL_TIP; paint_fur(t, 242, 238, 232, 9);
-  t.tile = TL_STONE_SMOOTH; tgrain(t, 156, 156, 160, 8);
-  t.tile = TL_MOSS; paint_fur(t, 96, 140, 66, 6);
-  t.tile = TL_LEAF_DARK; paint_leaves(t);
   t.tile = TL_SKY_DAY; paint_sky(t, 74, 138, 226, 198, 224, 244);
   t.tile = TL_SKY_NIGHT; paint_sky(t, 8, 12, 34, 42, 52, 92);
   t.tile = TL_STARS; paint_stars(t);
   t.tile = TL_SUN; paint_sun(t);
   t.tile = TL_MOON; paint_moon(t);
-  t.tile = TL_GRIT; paint_grit(t);
   t.tile = TL_PAW; tgrain(t, 58, 46, 42, 6);
   t.tile = TL_EAR_INNER; tgrain(t, 128, 78, 84, 7);
 

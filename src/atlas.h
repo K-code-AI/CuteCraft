@@ -16,9 +16,21 @@
 #define ATLAS_GRID 8 /* ATLAS_PX / ATLAS_TILE */
 
 typedef enum {
-  TL_COLOR_A = 0,   /* basic colour: fox orange     */
-  TL_COLOR_B,       /* secondary colour: teal        */
-  TL_COLOR_C,       /* tertiary colour: violet       */
+  /* The artist's colour wheel, all twelve of it: three primaries, three
+   * secondaries and the six tertiaries between them. Blocks use these as
+   * paint - the fox's own fur colours further down are a separate set. */
+  TL_RED = 0,
+  TL_YELLOW,
+  TL_BLUE,
+  TL_ORANGE,
+  TL_GREEN,
+  TL_VIOLET,
+  TL_RED_ORANGE,
+  TL_YELLOW_ORANGE,
+  TL_YELLOW_GREEN,
+  TL_BLUE_GREEN,
+  TL_BLUE_VIOLET,
+  TL_RED_VIOLET,
   TL_GRASS_TOP,
   TL_GRASS_SIDE,
   TL_DIRT,
@@ -45,24 +57,16 @@ typedef enum {
   TL_DEER_CREAM,
   TL_DEER_HOOF,
   TL_TAIL_TIP,
-  TL_STONE_SMOOTH,
-  TL_MOSS,
-  TL_LEAF_DARK, /* row 3 */
   TL_SKY_DAY,
   TL_SKY_NIGHT,
   TL_STARS,
   TL_SUN,
   TL_MOON,
-  TL_GRIT,
   TL_PAW,
-  TL_EAR_INNER, /* row 4 */
+  TL_EAR_INNER,
   TL_FREE_0,
   TL_FREE_1,
   TL_FREE_2,
-  TL_FREE_3,
-  TL_FREE_4,
-  TL_FREE_5,
-  TL_FREE_6,
   TL_TILE_COUNT
 } AtlasTile;
 

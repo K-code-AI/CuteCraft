@@ -14,9 +14,19 @@
 
 typedef enum {
   BLK_AIR = 0,
-  BLK_COLOR_A, /* basic colour     */
-  BLK_COLOR_B, /* secondary colour */
-  BLK_COLOR_C, /* tertiary colour  */
+  /* The twelve colours of the wheel: primary, secondary, then tertiary. */
+  BLK_RED,
+  BLK_YELLOW,
+  BLK_BLUE,
+  BLK_ORANGE,
+  BLK_GREEN,
+  BLK_VIOLET,
+  BLK_RED_ORANGE,
+  BLK_YELLOW_ORANGE,
+  BLK_YELLOW_GREEN,
+  BLK_BLUE_GREEN,
+  BLK_BLUE_VIOLET,
+  BLK_RED_VIOLET,
   BLK_GRASS,
   BLK_DIRT,
   BLK_LOG,

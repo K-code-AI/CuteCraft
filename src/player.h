@@ -5,7 +5,11 @@
 #include "input.h"
 #include "world.h"
 
-#define HOTBAR_SLOTS 12
+#define HOTBAR_SLOTS 21 /* nine natural blocks plus the whole colour wheel */
+
+/* The starter palette, shared by a new player and by a save that predates a
+ * slot being added. */
+extern const int k_hotbar_default[HOTBAR_SLOTS];
 #define P_HALF_W 0.31f
 #define P_HEIGHT 1.30f
 #define P_EYE 1.18f
