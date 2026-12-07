@@ -33,6 +33,10 @@ typedef struct {
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
   bool cam_set;
+  float px, py, pz;
+  bool pos_set;
+  float lx, ly, lz;
+  bool look_set;
 } Options;
 
 static void usage(const char *argv0) {
@@ -45,6 +49,8 @@ static void usage(const char *argv0) {
          "  --world small|medium|large\n"
          "  --seed N\n"
          "  --cam yaw,pitch,rise   override the starting view (degrees, blocks)\n"
+         "  --pos x,y,z            start at an exact position (debug shots)\n"
+         "  --look-at x,y,z        turn the camera toward a point\n"
          "  --third                start in third person\n"
          "  --savedir DIR          config, saves and screenshots (default: current directory)\n"
          "  --continue             skip the title and load the saved game\n"
@@ -76,6 +82,8 @@ static bool parse_args(int argc, char **argv, Options *o) {
   o->cam_pitch = 0.0f;
   o->cam_rise = 0.0f;
   o->cam_set = false;
+  o->pos_set = false;
+  o->look_set = false;
 
   for (int i = 1; i < argc; ++i) {
     const char *a = argv[i];
@@ -100,6 +108,12 @@ static bool parse_args(int argc, char **argv, Options *o) {
       i++;
     } else if (!strcmp(a, "--third")) {
       o->third = true;
+    } else if (!strcmp(a, "--pos") && nxt) {
+      if (sscanf(nxt, "%f,%f,%f", &o->px, &o->py, &o->pz) == 3) o->pos_set = true;
+      i++;
+    } else if (!strcmp(a, "--look-at") && nxt) {
+      if (sscanf(nxt, "%f,%f,%f", &o->lx, &o->ly, &o->lz) == 3) o->look_set = true;
+      i++;
     } else if (!strcmp(a, "--make-config")) o->write_config = true;
     else if (!strcmp(a, "--verbose")) o->verbose = true;
     else if (!strcmp(a, "--show-title")) o->show_title = true;
@@ -218,6 +232,21 @@ int main(int argc, char **argv) {
     game.player.yaw = opt.cam_yaw;
     game.player.pitch = opt.cam_pitch;
     game.player.flying = true;
+  }
+
+  /* --pos x,y,z drops the camera at an exact spot; --look-at x,y,z turns it
+     toward a point instead. Both exist so a headless shot can frame anything
+     worth checking (a pond, a cave) without walking there by hand. */
+  if (opt.pos_set) {
+    game.player.pos = v3(opt.px, opt.py, opt.pz);
+    game.player.vel = v3(0, 0, 0);
+    game.player.flying = true;
+  }
+  if (opt.look_set) {
+    vec3 d = v3sub(v3(opt.lx, opt.ly, opt.lz), game.player.pos);
+    float hl = sqrtf(d.x * d.x + d.z * d.z);
+    game.player.yaw = atan2f(-d.x, -d.z);
+    game.player.pitch = atan2f(d.y, hl);
   }
 
   /* --third lets a headless shot show how the model sits in frame. */
