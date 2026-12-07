@@ -1,7 +1,7 @@
 #!/bin/sh
-# Cross-compile Foxcraft for the R36S (RK3326, aarch64) and assemble the EmuELEC port folder.
+# Cross-compile Foxcraft for the R36S (RK3326, aarch64) and assemble the EmuELEC port.
 #
-#   sh tools/build-device.sh                    # -> build/device/ports/foxcraft/
+#   sh tools/build-device.sh                    # -> build/device/ports_scripts/
 #   CROSS_CC=... BUILD=... sh tools/build-device.sh
 #
 # EmuELEC 4.7 ships no compiler, so the binary is built here. The device's SDL2, EGL and
@@ -15,9 +15,16 @@ set -eu
 
 NAME=foxcraft
 CC=${CROSS_CC:-aarch64-linux-gnu-gcc}
+READELF=${READELF:-${CC%-gcc}-readelf}
+command -v "$READELF" >/dev/null 2>&1 || READELF=readelf
 BUILD=${BUILD:-build/device}
 STUBS=${STUBS:-$BUILD/stubs}
-PORT="$BUILD/ports/$NAME"
+# Layout EmulationStation expects under ROMS: the launcher in ports_scripts, the game in a
+# folder of the same name beside it. Copy the *contents* of PORT_ROOT to the card.
+PORT_ROOT="$BUILD/ports_scripts"
+PORT="$PORT_ROOT/$NAME"
+# The R36S image runs this glibc; anything newer in the ELF means an instant exit.
+GLIBC_FLOOR=${GLIBC_FLOOR:-2.36}
 # The Khronos and SDL headers are architecture neutral, so the host copies are reused.
 # -idirafter keeps them behind the cross sysroot so they cannot shadow libc headers.
 HOST_INC=${HOST_INC:-/usr/include}
@@ -27,7 +34,7 @@ command -v "$CC" >/dev/null 2>&1 || {
   exit 1
 }
 
-mkdir -p "$STUBS" "$BUILD/obj" "$PORT"
+mkdir -p "$STUBS" "$BUILD/obj" "$PORT/saves"
 
 # ---------------------------------------------------------------- objects
 echo "==> compiling ($CC)"
@@ -36,6 +43,7 @@ for f in src/*.c; do
   # shellcheck disable=SC2086
   "$CC" -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wshadow -Wno-unused-parameter \
         -Wno-unused-function -Os -ffunction-sections -fdata-sections -Isrc \
+        -include tools/glibc-floor.h \
         $(pkg-config --cflags sdl2 egl glesv2) -idirafter "$HOST_INC" -c "$f" -o "$o"
 done
 
@@ -63,12 +71,15 @@ gen_stub() {
   "$CC" -shared -fPIC -o "$out" -Wl,-soname,"$(basename "$out")" "$BUILD/stub.c"
 }
 
-# SONAMEs must match what the device actually ships, otherwise the loader fails before
-# main() runs. Check once on the device and override here if they differ:
-#   ssh root@r36s 'ls /usr/lib | grep -E "SDL2|libEGL|libGLES"'
-SDL_SONAME=${SDL_SONAME:-libSDL2.so.0}
+# SONAMEs have to match what the device actually ships, otherwise the loader gives up
+# before main() runs. These are the names on EmuELEC 4.7 (checked with
+# tools/device-probe.sh; the EGL and GLES ones are symlinks into the Mali blob):
+#   /lib/libSDL2-2.0.so.0   libSDL2 2.28.5, no libSDL2.so.0 anywhere
+#   /usr/lib/libEGL.so.1
+#   /usr/lib/libGLESv2.so.2
+SDL_SONAME=${SDL_SONAME:-libSDL2-2.0.so.0}
 EGL_SONAME=${EGL_SONAME:-libEGL.so.1}
-GLES_SONAME=${GLES_SONAME:-libGLESv2.so.1}
+GLES_SONAME=${GLES_SONAME:-libGLESv2.so.2}
 
 gen_stub "$STUBS/$SDL_SONAME"  SDL_
 gen_stub "$STUBS/$EGL_SONAME"  egl
@@ -87,20 +98,40 @@ echo "==> linking"
   "$STUBS/$SDL_SONAME" "$STUBS/$EGL_SONAME" "$STUBS/$GLES_SONAME" \
   -Wl,--gc-sections -lm
 
+# ---------------------------------------------------------------- checks
+# Every versioned dependency has to exist on the device. tools/glibc-floor.h pins the
+# calls that would otherwise drag in a version newer than the image, and this is where a
+# new one gets caught: on the build machine, not on the handheld.
+needed=$("$READELF" -d "$BUILD/$NAME" | awk -F'[][]' '/NEEDED/{printf "%s ", $2}')
+echo "  needs:   $needed"
+worst=$("$READELF" -V "$BUILD/$NAME" 2>/dev/null | grep -oE 'GLIBC_2\.[0-9]+' |
+        sed 's/GLIBC_2\.//' | sort -n | tail -1)
+worst=${worst:-0}
+if [ "$worst" -gt "${GLIBC_FLOOR#2.}" ]; then
+  echo "error: binary requires GLIBC_2.$worst but the device has $GLIBC_FLOOR." >&2
+  echo "Pin the symbols below in tools/glibc-floor.h the way the others are pinned:" >&2
+  "$READELF" --dyn-syms "$BUILD/$NAME" | grep -E "GLIBC_2\.($worst)" | sed 's/^/  /' >&2
+  exit 1
+fi
+echo "  glibc:   needs at most 2.$worst (device has $GLIBC_FLOOR)"
+
 # ---------------------------------------------------------------- package
 echo "==> packaging port"
 install -m 755 "$BUILD/$NAME" "$PORT/$NAME"
-install -m 755 tools/foxcraft.sh "$PORT/foxcraft.sh"
-[ -f foxcraft.cfg ] && install -m 644 foxcraft.cfg "$PORT/foxcraft.cfg"
-mkdir -p "$PORT/saves"
+install -m 755 tools/foxcraft.sh "$PORT_ROOT/$NAME.sh"
+if [ -f foxcraft.cfg ]; then install -m 644 foxcraft.cfg "$PORT/foxcraft.cfg"; fi
 
 echo
 echo "==> result"
 file "$BUILD/$NAME" | sed 's|.*: ||'
 ls -l "$BUILD/$NAME" | awk '{print "  binary   ", $5, "bytes"}'
-echo "  needs:   $(readelf -d "$BUILD/$NAME" | awk -F'[][]' '/NEEDED/{printf "%s ", $2}')"
-echo "  port:    $PORT"
+echo "  port:    $PORT_ROOT"
 echo
-echo "Copy the folder to the SD card:"
-echo "  cp -r $PORT /path/to/SD/ROMS/ports/"
-echo "If Ports does not list it, move foxcraft.sh up one level into ROMS/ports/."
+echo "Copy both entries to the ROMS partition, launcher and folder side by side:"
+echo "  cp -r $PORT_ROOT/. /path/to/SD/ports_scripts/"
+echo "which gives"
+echo "  /path/to/SD/ports_scripts/$NAME.sh"
+echo "  /path/to/SD/ports_scripts/$NAME/$NAME"
+echo "  /path/to/SD/ports_scripts/$NAME/saves/"
+echo "then restart EmulationStation to rescan Ports. If it still will not open, read"
+echo "ports_scripts/$NAME.log next to the launcher."

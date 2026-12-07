@@ -1,36 +1,51 @@
 #!/bin/sh
-# Put the built port folder where the device can see it.
+# Put the built port where the device can see it.
 #
-#   sh tools/install-port.sh /mnt/sdcard              # copy to a mounted SD card
-#   DEVICE=root@192.168.1.42 sh tools/install-port.sh # push over ssh
+#   sh tools/install-port.sh /run/media/kaida/7578-C281   # copy to a mounted SD card
+#   DEVICE=root@192.168.1.42 sh tools/install-port.sh     # push over ssh
 #
 # Builds first if there is nothing to install yet. EmuELEC's system side is a read-only
-# squashfs; ROMS/ports lives on the writable FAT/ext4 partition, which is why the saves
-# directory sits with the binary.
+# squashfs; ports_scripts lives on the writable card, which is why saves go there too.
+#
+# Layout, with the launcher one level above the game - that is how EmulationStation
+# matches a Ports entry to its script:
+#
+#   <card>/ports_scripts/foxcraft.sh
+#   <card>/ports_scripts/foxcraft/foxcraft
+#   <card>/ports_scripts/foxcraft/saves/
 set -eu
 
 BUILD=${BUILD:-build/device}
-PORT="$BUILD/ports/foxcraft"
-REMOTE_DIR=${REMOTE_DIR:-/storage/roms/ports}
+ROOT="$BUILD/ports_scripts"
+PORT="$ROOT/foxcraft"
+REMOTE_DIR=${REMOTE_DIR:-/storage/roms/ports_scripts}
 
 [ -x "$PORT/foxcraft" ] || sh tools/build-device.sh
 
+# Saves already on the card are the player's worlds; never overwrite or remove them.
+copy_port() {
+  to="$1"
+  mkdir -p "$to" "$to/foxcraft"
+  cp -f "$PORT/foxcraft" "$to/foxcraft/foxcraft"
+  cp -f "$ROOT/foxcraft.sh" "$to/foxcraft.sh"
+  if [ -f "$PORT/foxcraft.cfg" ]; then cp -f "$PORT/foxcraft.cfg" "$to/foxcraft/foxcraft.cfg"; fi
+}
+
 if [ "${1:-}" != "" ] && [ -d "${1:-}" ]; then
-  dest="${1%/}"
-  echo "==> copying to $dest/ports/foxcraft"
-  mkdir -p "$dest/ports/foxcraft"
-  # The saves folder may hold work in progress; keep whatever is already there.
-  cp -f "$PORT/foxcraft" "$PORT/foxcraft.sh" "$dest/ports/foxcraft/"
-  [ -f "$PORT/foxcraft.cfg" ] && cp -f "$PORT/foxcraft.cfg" "$dest/ports/foxcraft/"
+  dest="${1%/}/ports_scripts"
+  echo "==> copying to $dest"
+  copy_port "$dest"
   echo "Done. Eject cleanly, then restart EmulationStation to rescan Ports."
+  echo "If it will not open, the reason is in $dest/foxcraft.log."
   exit 0
 fi
 
 if [ "${DEVICE:-}" != "" ]; then
-  echo "==> pushing to $DEVICE:$REMOTE_DIR/foxcraft"
+  echo "==> pushing to $DEVICE:$REMOTE_DIR"
   ssh "$DEVICE" "mkdir -p $REMOTE_DIR/foxcraft"
-  scp -q "$PORT/foxcraft" "$PORT/foxcraft.sh" "$DEVICE:$REMOTE_DIR/foxcraft/"
-  [ -f "$PORT/foxcraft.cfg" ] && scp -q "$PORT/foxcraft.cfg" "$DEVICE:$REMOTE_DIR/foxcraft/"
+  scp -q "$PORT/foxcraft" "$DEVICE:$REMOTE_DIR/foxcraft/foxcraft"
+  scp -q "$ROOT/foxcraft.sh" "$DEVICE:$REMOTE_DIR/foxcraft.sh"
+  if [ -f "$PORT/foxcraft.cfg" ]; then scp -q "$PORT/foxcraft.cfg" "$DEVICE:$REMOTE_DIR/foxcraft/"; fi
   echo "Done. Restart EmulationStation on the device to rescan Ports:"
   echo "  ssh $DEVICE 'systemctl restart emustation'   # or killall emulationstation"
   exit 0
@@ -40,7 +55,7 @@ cat >&2 <<'USAGE'
 usage: sh tools/install-port.sh <sd-card-mount>
    or: DEVICE=root@<ip> sh tools/install-port.sh
 
-Give the mount point of the SD card (the partition holding ROMS/), or a DEVICE host to
-copy over ssh. Nothing was installed.
+Give the mount point of the SD card (the partition holding ports_scripts/), or a DEVICE
+host to copy over ssh. Nothing was installed.
 USAGE
 exit 2

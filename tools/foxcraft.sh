@@ -1,20 +1,65 @@
-#!/bin/sh
-# Launcher for the EmuELEC Ports menu. Everything lives beside this script; the ROM
-# partition is writable, so saves go there rather than to the read-only system side.
-DIR=$(dirname "$(readlink -f "$0")")
+#!/bin/bash
+# Foxcraft launcher for EmuELEC 4.7 on the R36S.
+#
+# EmulationStation runs the .sh and expects the game one level down in a folder of the
+# same name:
+#
+#   /storage/roms/ports_scripts/foxcraft.sh            <- this file
+#   /storage/roms/ports_scripts/foxcraft/foxcraft      <- the game
+#   /storage/roms/ports_scripts/foxcraft/saves/        <- worlds
+#
+# The card is vfat: no symlinks, no exec bits, and the system side is a read-only
+# squashfs, so anything this script has to create lives in /tmp.
+SCRIPT_DIR="$( cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
+GAME_DIR="$SCRIPT_DIR/foxcraft"
+BIN="$GAME_DIR/foxcraft"
+LOG="$SCRIPT_DIR/foxcraft.log"
 
-cd "$DIR" || exit 1
-
-# The RK3326 talks to the panel through DRM/KMS. EmuELEC's SDL2 usually picks this on its
-# own; forcing it keeps behaviour identical across releases. If the window never appears,
-# try SDL_VIDEODRIVER=x11 with the X addon, or drop the line.
-export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm}
-export LIBGL_DRIVERS_PATH=${LIBGL_DRIVERS_PATH:-/usr/lib/libgl-dri}
-# The stock SDL2 on these images often has no mapping for the built-in gamepad. Drop a
-# gamecontrollerdb.txt beside this script and it is handed to SDL; SDL_GAMECONTROLLERCONFIG
-# takes a single mapping line, so a file has to go through the _FILE variable.
-if [ -f "$DIR/gamecontrollerdb.txt" ]; then
-  export SDL_GAMECONTROLLERCONFIG_FILE=${SDL_GAMECONTROLLERCONFIG_FILE:-$DIR/gamecontrollerdb.txt}
+if [ ! -d "$GAME_DIR" ]; then
+  echo "foxcraft: expected the game in $GAME_DIR" | tee -a "$LOG" >&2
+  exit 1
 fi
 
-exec "$DIR/foxcraft" --fullscreen --savedir "$DIR/saves" "$@"
+# What this port links against, read off the device itself:
+#   /lib/libSDL2-2.0.so.0            (2.28.5; there is no libSDL2.so.0)
+#   /usr/lib/libEGL.so.1    -> libmali.so
+#   /usr/lib/libGLESv2.so.2 -> libmali.so
+# The aliases are for copies built before those names were known: without them the
+# loader stops with 127 before main(), which looks exactly like "it closes right away".
+LIBDIR=/tmp/foxcraft-lib
+mkdir -p "$LIBDIR"
+alias_lib() { [ -e "$2" ] && ln -sf "$2" "$1" 2>/dev/null; }
+alias_lib "$LIBDIR/libSDL2.so.0"   /lib/libSDL2-2.0.so.0
+alias_lib "$LIBDIR/libGLESv2.so.1" /usr/lib/libGLESv2.so.2
+export LD_LIBRARY_PATH="$LIBDIR${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+# The RK3326 drives the panel through DRM/KMS. EmuELEC's SDL2 usually picks this itself;
+# forcing it keeps behaviour identical across releases. Drop the line if you run with the
+# X addon instead and the window never appears.
+export SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm}
+# A stale inline mapping handed down by the frontend overrides the database SDL would
+# otherwise load, so clear it and let the file win.
+unset SDL_GAMECONTROLLERCONFIG
+for db in "$GAME_DIR/gamecontrollerdb.txt" "$SCRIPT_DIR/gamecontrollerdb.txt"; do
+  if [ -f "$db" ]; then
+    export SDL_GAMECONTROLLERCONFIG_FILE="$db"
+    break
+  fi
+done
+
+cd "$GAME_DIR" || exit 1
+chmod +x "$BIN" 2>/dev/null
+
+{
+  echo "=== foxcraft launch $(date '+%Y-%m-%d %H:%M:%S')"
+  echo "card:   $SCRIPT_DIR"
+  echo "binary: $(ls -l "$BIN" 2>&1)"
+} >>"$LOG" 2>&1
+
+# The output is kept because EmulationStation reclaims the console the moment this exits:
+# a port that prints nothing and closes looks like one that simply refuses to open.
+"$BIN" --fullscreen --savedir "$GAME_DIR/saves" ${FOXCRAFT_ARGS:-} 2>&1 | tee -a "$LOG"
+status=${PIPESTATUS[0]}
+
+echo "=== foxcraft exited with $status" >>"$LOG"
+exit "$status"
