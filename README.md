@@ -76,8 +76,12 @@ struggles, drop `render_scale` to 50 for a half-res upscale before touching anyt
 
 The game only uses ES 2.0 and SDL2 calls that exist on EmuELEC 4.7, and there is no
 on-device compiler, so it is cross-compiled for `aarch64-linux-gnu` and installed as a
-Ports entry: `make device`, then `sh tools/install-port.sh /mnt/sdcard`. Details, the
-tuning order and troubleshooting are in [docs/PORT-R36S.md](docs/PORT-R36S.md).
+Ports entry: `make device`, then `sh tools/install-port.sh /run/media/you/<card>`. The
+launcher lands in `ports_scripts/foxcraft.sh` with the game in `ports_scripts/foxcraft/`,
+and it keeps what it printed in `ports_scripts/foxcraft.log` — read that first when the
+port closes without a window. A pad SDL does not know about is still playable: the game
+loads any controller database it can find and otherwise drives the joystick raw. Details,
+the tuning order and troubleshooting are in [docs/PORT-R36S.md](docs/PORT-R36S.md).
 
 ## Layout
 

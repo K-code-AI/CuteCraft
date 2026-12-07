@@ -1,9 +1,14 @@
 # Porting to the R36S
 
 Target: an R36S-style RK3326 handheld (4 × Cortex-A35 @ 1.3 GHz, Mali-G31 MP2, 1 GB RAM
-shared between CPU and GPU, 640 × 480 panel) running EmuELEC 4.7. The system partition is
-a read-only squashfs and there is no compiler on it, so the binary is built elsewhere and
+shared between CPU and GPU, 640 × 480 panel) running EmuELEC 4.7. The system partition is a
+read-only squashfs and there is no compiler on it, so the binary is built elsewhere and
 dropped in as a Ports entry.
+
+Everything below marked *measured* came from `tools/device-probe.sh` run on the unit itself
+— a 2023-08-18 clone with integrated emuMMC, so the only writable storage is the SD card.
+Run it again and it writes `device-probe.log` next to itself; that log is what to send when
+something does not boot.
 
 ## Building
 
@@ -12,13 +17,13 @@ make device            # or: sh tools/build-device.sh
 ```
 
 That cross-compiles every source with `aarch64-linux-gnu-gcc` (`-Os`, `--gc-sections`),
-links against generated stubs, and assembles `build/device/ports/foxcraft/`:
+links against generated stubs, checks the result, and assembles `build/device/ports_scripts/`:
 
 ```
-foxcraft.sh      launcher, shown in the Ports menu
-foxcraft         the game
-foxcraft.cfg     optional defaults, copied when present
-saves/           written by the game at run time
+foxcraft.sh          launcher, shown in the Ports menu
+foxcraft/foxcraft    the game
+foxcraft/saves/      written by the game at run time
+foxcraft.cfg         optional defaults, copied when present
 ```
 
 ### Why the link uses stub libraries
@@ -26,59 +31,95 @@ saves/           written by the game at run time
 The device's `libSDL2`, `libEGL` and `libGLESv2` are not available to a desktop linker, so
 `tools/build-device.sh` collects the SDL/EGL/GLES symbols the objects actually reference,
 defines them in throwaway shared objects carrying the right SONAMEs, and links against
-those. The stubs are only ever used at link time. **Never copy `device/stubs/` to the
+those. The stubs are only ever used at link time. **Never copy `build/device/stubs/` to the
 device** — the loader must find the real libraries.
 
-The stub SONAMEs default to what the image ships. Confirm once on the device and override
-if they differ:
+The SONAMEs default to what this image ships (measured):
+
+| Needed by the binary | On the device |
+| --- | --- |
+| `libSDL2-2.0.so.0` | `/lib/libSDL2-2.0.so.0`, SDL2 2.28.5. There is no `libSDL2.so.0`. |
+| `libEGL.so.1` | `/usr/lib/libEGL.so.1` → `libmali.so` |
+| `libGLESv2.so.2` | `/usr/lib/libGLESv2.so.2` → `libmali.so` |
+
+`/usr/lib/dri` is empty: this is the proprietary Mali blob, so GLES 2.0 only, never a
+desktop GL context. Override on the command line if a different image is used:
 
 ```sh
-ssh root@<device-ip> 'ls /usr/lib | grep -E "SDL2|libEGL|libGLES"'
-SDL_SONAME=libSDL2.so.0 EGL_SONAME=libEGL.so.1 GLES_SONAME=libGLESv2.so.1 \
+SDL_SONAME=libSDL2-2.0.so.0 EGL_SONAME=libEGL.so.1 GLES_SONAME=libGLESv2.so.2 \
   sh tools/build-device.sh
 ```
 
-The Khronos and SDL2 *headers* come from the desktop (`-idirafter`, so they can never
-shadow the cross sysroot's libc). They are architecture neutral, but they are not version
-neutral: the device SDL2 is from the 2.0.9 era, so any call newer than that will link
-against a stub and then fail to resolve on boot. Keep to the 2.0.9 API.
+### The glibc floor
+
+The image runs glibc 2.36. A cross toolchain on a current host binds ordinary calls —
+`sqrtf`, `atan2f`, `sscanf` through its C23 redirect — to symbol versions newer than that,
+and the loader then exits before `main()` with `version 'GLIBC_2.38' not found`. That looks
+exactly like a port that closes on its own. `tools/glibc-floor.h` pins those calls to the
+oldest aarch64 glibc version, and the build script refuses to package anything that still
+requires more than `GLIBC_FLOOR` (default 2.36):
+
+```
+  needs:   libSDL2-2.0.so.0 libEGL.so.1 libGLESv2.so.2 libm.so.6 libc.so.6
+  glibc:   needs at most 2.34 (device has 2.36)
+```
+
+The SDL2 *headers* come from the desktop (`-idirafter`, so they can never shadow the cross
+sysroot's libc). They are architecture neutral but not version neutral: the device SDL2 is
+2.28.5, so anything newer than that will link against a stub and fail to resolve on boot.
+The code sticks to calls that existed long before both.
 
 ## Installing
 
 ```sh
-sh tools/install-port.sh /mnt/sdcard                  # SD card in this machine
-DEVICE=root@<device-ip> sh tools/install-port.sh      # or over ssh
+sh tools/install-port.sh /run/media/<user>/<card-label>      # SD card in this machine
+DEVICE=root@<device-ip> sh tools/install-port.sh             # or over ssh
 ```
 
-Then restart EmulationStation so Ports gets rescanned. If the entry does not appear, move
-`foxcraft.sh` up one level into `ROMS/ports/` — the scanner's treatment of subfolders has
-changed between EmuELEC releases.
+The launcher goes in `ports_scripts/`, the game in a folder of the same name one level
+down, which is how EmulationStation pairs a Ports entry with its script:
+
+```
+/storage/roms/ports_scripts/foxcraft.sh
+/storage/roms/ports_scripts/foxcraft/foxcraft
+/storage/roms/ports_scripts/foxcraft/saves/
+```
+
+Restart EmulationStation afterwards so Ports gets rescanned.
 
 ## Running
 
-The launcher resolves its own directory, so the folder can live anywhere on the ROM
-partition, and it writes saves to `saves/` beside itself because that is writable.
+The card is vfat: no symlinks, no exec bits, no case sensitivity. Anything the launcher has
+to create — the loader aliases, the log — goes to `/tmp` or beside the script.
 
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `SDL_VIDEODRIVER` | `kmsdrm` | The panel is driven through DRM/KMS. If nothing appears, try removing it, or `x11` with the X addon. |
-| `LIBGL_DRIVERS_PATH` | `/usr/lib/libgl-dri` | Where the Mali driver lives on EmuELEC. |
-| `SDL_GAMECONTROLLERCONFIG_FILE` | `gamecontrollerdb.txt` beside the launcher | Only used when that file exists. |
+| `SDL_GAMECONTROLLERCONFIG_FILE` | `gamecontrollerdb.txt` in the game folder or beside the launcher | Only used when that file exists; the game also looks on its own. |
+| `LD_LIBRARY_PATH` | `/tmp/foxcraft-lib` | Aliases the launcher creates for SONAMEs an older build asked for. |
+| `FOXCRAFT_ARGS` | empty | Extra arguments for the binary, e.g. `--verbose` or `--world small`. |
 
-The built-in gamepad on these units is frequently missing from the SDL2 build's mapping
-table, which shows up as a pad that does nothing or has its buttons scrambled. Drop a
-`gamecontrollerdb.txt` next to the launcher with the R36S mapping line and the launcher
-picks it up automatically.
-
-Check the run from a shell rather than from the menu, so the output is visible:
+stdout and stderr are appended to `ports_scripts/foxcraft.log`, because EmulationStation
+reclaims the console the moment the port exits and a crash that prints nothing is
+undebuggable. Read that file first for any report of "it closes right away":
 
 ```sh
-ssh root@<device-ip>
-cd /storage/roms/ports/foxcraft && ./foxcraft --fullscreen --savedir ./saves
+tail -30 /storage/roms/ports_scripts/foxcraft.log
 ```
 
-`--verbose` logs the GL context, the framebuffer size and the number of chunks generated,
-which answers most "black screen" reports before looking anywhere else.
+`--verbose` logs the video driver, the GL context, the framebuffer size, which gamepad was
+found and how it was reached, and which block the crosshair is on.
+
+## Gamepad
+
+The built-in pad shows up as `play_joystick` with vendor and product id 0000, which no
+stock mapping table matches. SDL2 therefore reports it as *not* a game controller, and a
+game that only opens game controllers sees no pad at all. Foxcraft does both: it loads
+whichever `gamecontrollerdb.txt` it can find — beside the binary, the current directory,
+`/usr/config/SDL-GameControllerDB/`, `/storage/roms/ports/PortMaster/` — and when nothing
+matches it opens the joystick raw and reads the ordinary Linux button and axis order, dpad
+as hat or as buttons. That path needs no database at all, which is also how an 8BitDo works
+on a desktop that has no controller db installed.
 
 ## Tuning when a preset is too slow
 
@@ -98,16 +139,10 @@ calls and 150k vertices per frame, one chunk remeshed per frame at most.
 
 | Symptom | Likely cause |
 | --- | --- |
-| Fails to start, loader complains about a `.so` | A stub SONAME does not match the device. List `/usr/lib` and rebuild with the right `*_SONAME`. |
-| Starts, black screen, no error | Wrong `SDL_VIDEODRIVER`, or the Mali driver is not on `LIBGL_DRIVERS_PATH`. Run from ssh with `--verbose`. |
-| `SDL_GL_CreateContext` fails | The request asks for more than ES 2.0 can give — depth bits, a profile mask, or a core-context flag. All must stay at the ES 2.0 defaults in `src/gl.c`. |
-| Pad does nothing | Missing gamepad mapping, see above. |
+| Fails to start, loader complains about a `.so` | A stub SONAME does not match the device. The three names are in the table above; exit code 127 in `foxcraft.log` means a missing library. |
+| `version 'GLIBC_2.x' not found` | Something calls into the C library with a version newer than 2.36. The build script pins them; add the symbol to `tools/glibc-floor.h`. |
+| Starts, black screen, no error | Wrong `SDL_VIDEODRIVER`, or the GL context is not ES 2. Run with `FOXCRAFT_ARGS=--verbose` and read `foxcraft.log`. |
+| `SDL_GL_CreateContext` fails | The Mali blob refused even the explicit ES 2 request `src/gl.c` now makes. The log says which request failed. |
+| Pad does nothing | It is unmapped and raw access found nothing — check the `gamepad:` line in the log for the name, axes and button count it saw. |
 | Runs at a few fps at first, then settles | Chunk generation. It is capped at one mesh per frame on purpose so the frame rate never stalls. |
-| Builds disappear after a reboot | The save folder is not where the launcher expects; check that the partition mounted read-write. |
-
-## What has not been verified on hardware
-
-The cross build, the stub trick and the port layout are exercised on a desktop, but nothing
-has yet been booted on an actual R36S. The values above are the EmuELEC 4.7 conventions,
-not measurements — treat the first boot as the moment to check each `SDL_*` and
-`*_SONAME` assumption.
+| Builds disappear after a reboot | The save folder is not where the launcher expects; check that the card mounted read-write. |

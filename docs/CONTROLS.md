@@ -26,9 +26,17 @@ The hotbar holds all twenty-one blocks — nine natural ones and the twelve colo
 wheel — so on the pad the practical way through it is D-pad left and right, or the wheel
 on desktop.
 
-Looking around is the right stick on the pad and the mouse on desktop. D-pad left and
-right are the hotbar by default; set `dpad_look = true` in the config to use the D-pad
-for looking instead, which some players prefer on a small screen.
+Looking around is the right stick on the pad and the mouse on desktop, once the mouse is
+grabbed with `Tab` or a left click. D-pad left and right are the hotbar by default; set
+`dpad_look = true` in the config to use the D-pad for looking instead, which some players
+prefer on a small screen.
+
+A pad SDL has no mapping for is not lost. The game loads a `gamecontrollerdb.txt` from
+beside its own binary, the working directory, `/usr/config/SDL-GameControllerDB/` and
+`/storage/roms/ports/PortMaster/`, and if the device is still unmapped it reads the joystick
+directly in the plain Linux button order — `A B X Y`, `LB RB`, `Select Start`, stick clicks,
+dpad as hat or buttons. That covers the R36S `play_joystick` and most desktop pads with
+nothing to install. `--verbose` prints which pad was found and how it was reached.
 
 ## Menus
 
