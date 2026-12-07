@@ -16,11 +16,15 @@ keyboard is for building and testing on a desktop.
 | Toggle creative flight | `F` | — | `Select` |
 | Switch 1st / 3rd person | `C` | — | Right stick click |
 | Previous / next block | `Z` `V` | Wheel | D-pad left / right |
-| Pick hotbar slot | `1`–`9`, `0`, `-`, `=` | — | — |
+| Jump to a hotbar slot | `1`–`9`, `0`, `-`, `=` (the first twelve) | — | — |
 | Menu, save and quit | `Esc` | — | `Start` |
 | Help overlay | `H` | — | Left stick click |
 | Grab or release the mouse | `Tab` | Left click grabs | — |
 | Quit immediately | `X` | — | — |
+
+The hotbar holds all twenty-one blocks — nine natural ones and the twelve colours of the
+wheel — so on the pad the practical way through it is D-pad left and right, or the wheel
+on desktop.
 
 Looking around is the right stick on the pad and the mouse on desktop. D-pad left and
 right are the hotbar by default; set `dpad_look = true` in the config to use the D-pad

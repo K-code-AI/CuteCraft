@@ -23,6 +23,9 @@ Useful switches: `--world small|medium|large`, `--seed 1234`, `--continue` to ju
 straight into the saved world, `--fullscreen`, `--headless --frames N --screenshot
 out.ppm`, `--make-config` to write a starting `foxcraft.cfg`, `--help` for the rest.
 
+For checking effects without a pad: `--test-fx` pulls the block out from under the player
+every few frames, so a headless shot catches the chips mid-flight.
+
 Without `--world` the game opens on a title screen: NEW WORLD picks a size and seed,
 CONTINUE loads the save from the data directory (`foxcraft-save.txt`, a plain text file
 listing only the blocks you changed). Quitting from the pause menu saves automatically.
@@ -41,6 +44,21 @@ nothing is hard-coded.
 Terrain is generated in 16×N×16 chunks, one mesh and one draw call each, streamed in as
 you approach and dropped as you leave. Blocks you change are re-meshed on the spot, at
 most one chunk per frame.
+
+## Blocks
+
+Nine natural blocks — grass, dirt, log, plank, leaves, stone, cobble, slate, sand — plus
+water, and **all twelve colours of the artist's wheel**: red, yellow and blue, then orange,
+green and violet, then the six tertiaries between them. The hotbar carries the whole set in
+wheel order.
+
+## Feel
+
+Breaking a block throws chips of that block's own texture, footsteps and landings kick up a
+little dust, and every action has a short procedurally mixed sound — still no asset files.
+The chips ride along in the creature batch, so particles cost nothing extra to draw. Sound
+is `SDL_QueueAudio` from six mixed voices and switches itself off if the device has no
+output; `sound = off` in the config does the same.
 
 ## Controls
 

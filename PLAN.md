@@ -61,21 +61,24 @@ foxcraft/
 
 | ID | Block | Look |
 |---|---|---|
-| 1 | Basic color | Fox-orange solid with subtle grain |
-| 2 | Secondary color | Teal solid |
-| 3 | Tertiary color | Warm violet solid |
-| 4 | Grass | Green top, dirt sides, mixed edge |
-| 5 | Dirt | Brown speckle |
-| 6 | Wood log | Bark sides, growth-ring top/bottom |
-| 7 | Wood plank | Board lines, knot |
-| 8 | Leaves | Alpha-tested leaf cluster (2nd render pass) |
-| 9 | Stone | Cool grey speckle |
-| 10 | Cobblestone | Round stones + mortar lines |
-| 11 | Slate | Dark grey, banded |
-| 12 | Sand | Fine pale grain, beaches around the pond |
-| 13 | Water | Translucent blue, meshed as surfaces only (top faces where air is above) |
+| 1–3 | Red, yellow, blue | The three primaries: solid grain plus a faint brick seam so large walls do not read flat |
+| 4–6 | Orange, green, violet | The three secondaries, same treatment |
+| 7–12 | Red-orange, yellow-orange, yellow-green, blue-green, blue-violet, red-violet | The six tertiaries between them |
+| 13 | Grass | Green top, dirt sides, mixed edge |
+| 14 | Dirt | Brown speckle |
+| 15 | Wood log | Bark sides, growth-ring top/bottom |
+| 16 | Wood plank | Board lines, knot |
+| 17 | Leaves | Alpha-tested leaf cluster (2nd render pass) |
+| 18 | Stone | Cool grey speckle |
+| 19 | Cobblestone | Round stones + mortar lines |
+| 20 | Slate | Dark grey, banded |
+| 21 | Sand | Fine pale grain, beaches around the pond |
+| 22 | Water | Translucent blue, meshed as surfaces only (top faces where air is above) |
 
-Tiles are painted by 20-line C routines with a seeded hash-noise — pixel-art look, no mipmaps (cheapest and correct at this scale). They live in an 8×8 grid of 32px slots inside one 256×256 RGBA atlas: the block faces above, the three solid-colour blocks, the fox and animal pelts, sky gradients, sun, moon, stars and grit. Text draws from a second, separate 128×64 RGBA texture holding the 5×7 font as white pixels with alpha coverage.
+All twelve colours of the artist's wheel ship, not one per family: the hotbar is nine
+natural blocks plus the whole wheel, in wheel order.
+
+Tiles are painted by 20-line C routines with a seeded hash-noise — pixel-art look, no mipmaps (cheapest and correct at this scale). They live in an 8×8 grid of 32px slots inside one 256×256 RGBA atlas: the block faces above, the twelve colour blocks, the fox and animal pelts, sky gradients, sun, moon and stars. Text draws from a second, separate 128×64 RGBA texture holding the 5×7 font as white pixels with alpha coverage.
 
 So **two textures and one shader program** serve the whole frame. Terrain sampling uses NEAREST; the sky pass briefly switches the same atlas to LINEAR so its 32px gradient ramps smoothly instead of banding, then switches back before the chunks draw.
 
@@ -84,8 +87,8 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 - **Save / load.** Delta format: only voxels the player changed, plus player state, hotbar, seed, time of day, and world preset. Atomic write (temp file + rename) to the port's save directory. Save from the pause menu and on quit.
 - **Day / night cycle.** A slow sun curve (default ~6 min full cycle) driving light level, sky gradient, fog colour, and a sun/moon billboard. Two uniforms and two extra quads — no extra passes.
 - **Water.** Pond and sand shoreline in worldgen, translucent surface pass with depth writes off, gentle uv drift for a current look. Non-solid: you sink slowly and can jump out near the surface; no drowning damage.
-- **Sound.** Synthesized at boot into PCM (no audio files): break thud, place click, footstep, jump, fly hum start/stop, UI blip, animal chirp. Mixed in the SDL2 callback from a small pool of 8 one-shots; silently disabled if the device has no audio path.
-- **Block-break particles.** Up to 96 tiny tinted cubes from the broken block's palette, gravity + one-tick terrain response, drawn in the same batched call as the creatures.
+- **Sound.** Done. No files and no decoder: one recipe per effect (square oscillator, filtered noise, or both) mixed live into 256-sample blocks from a pool of six voices and handed to `SDL_QueueAudio`. Effects are break, place, footfall, jump, landing, view toggle, menu move, menu select and flight toggle; the older effect of a kind is dropped so a fast dig cannot buzz. Silently inert when the device has no output — verified here by rendering each effect offline and checking its peak and RMS.
+- **Block-break particles.** Done. Up to 96 tiny cubes textured from the broken block's own tile and tinted by that face's shade, with gravity, a bounce and terrain response, plus two or three dust puffs under the fox's paws when it walks, lands or jumps. They share the creature batch, so the whole herd plus every chip is still one draw call.
 
 
 ## 5. World
@@ -162,7 +165,8 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 - **M2 World** — done. Storage, worldgen, meshing, frustum and distance culling, DDA raycast, break and place, highlight, streaming across all three presets.
 - **M3 Player** — done. Fox rig, AABB physics, creative flight, 1st/3rd person toggle.
 - **M4 Animals** — done. Four species from the shared box rigs, rate-limited spawn and despawn, wander/graze/flee, interpolated animation, one draw call for the whole herd.
-- **M5 UI + persistence** — in progress. Crosshair, hotbar, block labels and fps are in; title, pause, help, save/load, particles and sound effects are not.
+- **M5 UI + persistence** — done. Crosshair, 21-slot hotbar, block labels and fps, title and new-world screens, pause menu and help overlay, save/load round trip, block-break chips, footstep dust and the procedural sound effects.
+- **M5b follow-up** — the target outline is drawn without a depth test, so an edge can streak across the screen when the aimed voxel is right at the camera; it is skipped inside 1.2 blocks of the eye, and normal aiming (a face you can see) draws a clean cube.
 - **M6 Port** — scripts and docs are in (`make device`, `tools/install-port.sh`), measured on no hardware yet.
 
 ## 12. Decisions taken
