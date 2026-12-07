@@ -1,0 +1,115 @@
+/* Foxcraft - the voxel world: storage, generation, and the change log.
+ *
+ * Worlds are a fixed box chosen at creation (see WorldSpec in cfg.h), split
+ * into CHUNK_XZ wide columns that stream in and out. Nothing about the size is
+ * baked in - the same code drives the 96^2 and the 192^2 presets.
+ */
+#ifndef FOX_WORLD_H
+#define FOX_WORLD_H
+
+#include "cfg.h"
+#include "mat.h"
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef enum {
+  BLK_AIR = 0,
+  BLK_COLOR_A, /* basic colour     */
+  BLK_COLOR_B, /* secondary colour */
+  BLK_COLOR_C, /* tertiary colour  */
+  BLK_GRASS,
+  BLK_DIRT,
+  BLK_LOG,
+  BLK_PLANK,
+  BLK_LEAVES,
+  BLK_STONE,
+  BLK_COBBLE,
+  BLK_SLATE,
+  BLK_SAND,
+  BLK_WATER,
+  BLK_COUNT
+} Block;
+
+/* Face order used by the mesher, the block table, and the models. */
+enum { FACE_XP = 0, FACE_XM, FACE_YP, FACE_YM, FACE_ZP, FACE_ZM, FACE_COUNT };
+
+typedef struct {
+  const char *name;
+  uint8_t tile[FACE_COUNT];
+  uint8_t solid;  /* stops the player and animals */
+  uint8_t opaque; /* hides the neighbour face and darkens ambient occlusion */
+  uint8_t cutout; /* draws in the alpha-tested pass (leaves) */
+  uint8_t liquid; /* drawn in the blended pass */
+} BlockInfo;
+
+extern const BlockInfo k_blocks[BLK_COUNT];
+
+typedef struct Chunk {
+  uint8_t *v; /* CHUNK_XZ * CHUNK_XZ * height voxels, NULL until generated */
+  uint8_t gen;
+  uint8_t dirty; /* mesh needs rebuilding */
+  uint8_t has_mesh;
+  int16_t top;   /* highest solid voxel + 1, for culling and remesh bounds */
+} Chunk;
+
+/* Voxel edits are stored as a sparse log: the base terrain is reproducible
+ * from the seed, so a save only has to carry what the player changed. */
+typedef struct {
+  uint32_t key; /* 0 = free slot */
+  uint8_t val;  /* block id */
+} DeltaSlot;
+
+typedef struct {
+  DeltaSlot *slots;
+  int cap, mask, count;
+} DeltaMap;
+
+typedef struct World {
+  WorldPreset preset;
+  const WorldSpec *spec;
+  uint32_t seed;
+  int gx, gz, height, water_y;
+  Chunk *chunks;
+  DeltaMap deltas;
+  int gen_count; /* chunks generated so far, for the load meter */
+} World;
+
+bool world_init(World *w, WorldPreset preset, uint32_t seed);
+void world_free(World *w);
+
+static inline bool world_inb(const World *w, int x, int y, int z) {
+  return x >= 0 && y >= 0 && z >= 0 && x < w->spec->sx && y < w->height && z < w->spec->sz;
+}
+static inline int chunk_index(const World *w, int cx, int cz) { return cz * w->gx + cx; }
+static inline bool chunk_inb(const World *w, int cx, int cz) {
+  return cx >= 0 && cz >= 0 && cx < w->gx && cz < w->gz;
+}
+Chunk *world_chunk(const World *w, int cx, int cz);
+
+Block world_get(const World *w, int x, int y, int z); /* AIR outside the box */
+void world_set(World *w, int x, int y, int z, Block b);
+bool world_solid_at(const World *w, int x, int y, int z);
+bool world_opaque_at(const World *w, int x, int y, int z);
+
+/* Streaming. */
+bool world_generate_chunk(World *w, int cx, int cz);
+bool world_chunk_ready(const World *w, int cx, int cz);
+bool world_neighbours_ready(const World *w, int cx, int cz);
+int world_surface_y(const World *w, int x, int z); /* deterministic terrain top */
+
+/* Voxel DDA ray. Returns true when a solid or liquid block is hit within
+ * max_dist; hit is the surface point, normal the face it entered through. */
+bool world_raycast(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit, vec3 *normal,
+                   Block *block);
+Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit,
+                           vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz);
+
+/* Change log, used by save/load. */
+void world_deltas_reset(World *w);
+bool world_deltas_put(World *w, int x, int y, int z, Block b);
+bool world_deltas_get(const World *w, int x, int y, int z, Block *out);
+
+/* Highest spawnable, dry spot near the middle of the map. */
+void world_find_spawn(const World *w, float out[3]);
+
+#endif /* FOX_WORLD_H */

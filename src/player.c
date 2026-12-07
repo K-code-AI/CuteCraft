@@ -1,0 +1,206 @@
+#include "player.h"
+#include "util.h"
+
+#include <math.h>
+
+#define WALK_SPEED 4.2f
+#define SNEAK_SPEED 1.7f
+#define FLY_SPEED 9.0f
+#define GRAVITY 24.0f
+#define JUMP_VEL 7.8f
+#define MAX_FALL 42.0f
+
+static bool box_blocked(const World *w, vec3 p) {
+  int x0 = (int)floorf(p.x - P_HALF_W + 0.001f), x1 = (int)floorf(p.x + P_HALF_W - 0.001f);
+  int z0 = (int)floorf(p.z - P_HALF_W + 0.001f), z1 = (int)floorf(p.z + P_HALF_W - 0.001f);
+  int y0 = (int)floorf(p.y + 0.001f), y1 = (int)floorf(p.y + P_HEIGHT - 0.001f);
+  for (int y = y0; y <= y1; ++y)
+    for (int z = z0; z <= z1; ++z)
+      for (int x = x0; x <= x1; ++x)
+        if (world_solid_at(w, x, y, z)) return true;
+  return false;
+}
+
+void player_init(Player *p, const World *w) {
+  float sp[3];
+  world_find_spawn(w, sp);
+  p->pos = v3(sp[0], sp[1], sp[2]);
+  p->vel = v3(0, 0, 0);
+  p->yaw = 0.6f;
+  p->pitch = -0.12f;
+  p->on_ground = false;
+  p->flying = false;
+  p->third_person = false;
+  p->sneak = false;
+  p->walk_phase = 0.0f;
+  p->speed01 = 0.0f;
+  p->sel = 0;
+  p->has_target = false;
+  p->target = BLK_AIR;
+  p->act_cooldown = 0.0f;
+  p->jump_edge_time = -10.0f;
+  for (int i = 0; i < HOTBAR_SLOTS; ++i) p->hotbar[i] = BLK_AIR;
+  /* a starter kit that matches the palette of the world */
+  p->hotbar[0] = BLK_GRASS;
+  p->hotbar[1] = BLK_DIRT;
+  p->hotbar[2] = BLK_PLANK;
+  p->hotbar[3] = BLK_LOG;
+  p->hotbar[4] = BLK_LEAVES;
+  p->hotbar[5] = BLK_STONE;
+  p->hotbar[6] = BLK_COBBLE;
+  p->hotbar[7] = BLK_SLATE;
+  p->hotbar[8] = BLK_SAND;
+  p->hotbar[9] = BLK_COLOR_A;
+  p->hotbar[10] = BLK_COLOR_B;
+  p->hotbar[11] = BLK_COLOR_C;
+}
+
+vec3 player_eye(const Player *p) { return v3(p->pos.x, p->pos.y + P_EYE, p->pos.z); }
+
+vec3 player_look(const Player *p) { return m4_dir(p->yaw, p->pitch); }
+
+void player_hotbar_give(Player *p, Block b) {
+  for (int i = 0; i < HOTBAR_SLOTS; ++i) {
+    if (p->hotbar[i] == (int)b) {
+      p->sel = i;
+      return;
+    }
+  }
+  p->hotbar[p->sel] = (int)b;
+}
+
+void player_update_target(Player *p, const World *w) {
+  vec3 eye = player_eye(p);
+  vec3 dir = player_look(p);
+  vec3 hit, n;
+  int bx, by, bz, nx, ny, nz;
+  Block b = world_raycast_target(w, eye, dir, P_REACH, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz);
+  p->has_target = (b != BLK_AIR);
+  p->target = b;
+  p->tx = bx;
+  p->ty = by;
+  p->tz = bz;
+  p->nx = nx;
+  p->ny = ny;
+  p->nz = nz;
+}
+
+static bool try_step_up(Player *p, const World *w, float nx, float nz) {
+  if (!p->on_ground || p->flying) return false;
+  vec3 up = v3(nx, p->pos.y + 1.02f, nz);
+  if (box_blocked(w, up)) return false;
+  p->pos = up;
+  return true;
+}
+
+void player_update(Player *p, const World *w, const Intent *in, float dt) {
+  /* --- look --- */
+  p->yaw -= in->look_x;
+  p->pitch += in->look_y;
+  if (p->pitch > 1.5f) p->pitch = 1.5f;
+  if (p->pitch < -1.5f) p->pitch = -1.5f;
+  while (p->yaw > 3.14159265f) p->yaw -= 6.2831853f;
+  while (p->yaw < -3.14159265f) p->yaw += 6.2831853f;
+
+  /* --- toggles --- */
+  if (in->press[ACT_VIEW]) p->third_person = !p->third_person;
+  if (in->press[ACT_FLY]) p->flying = !p->flying;
+
+  p->sneak = in->act[ACT_SNEAK] && !p->flying;
+
+  /* --- horizontal wish direction --- */
+  float fx = -sinf(p->yaw), fz = -cosf(p->yaw);
+  float rx = cosf(p->yaw), rz = -sinf(p->yaw);
+  float wx = rx * in->move_x + fx * in->move_z;
+  float wz = rz * in->move_x + fz * in->move_z;
+  float wl = sqrtf(wx * wx + wz * wz);
+  if (wl > 1.0f) {
+    wx /= wl;
+    wz /= wl;
+    wl = 1.0f;
+  }
+  float speed = p->flying ? FLY_SPEED : (p->sneak ? SNEAK_SPEED : WALK_SPEED);
+  float target_vx = wx * speed, target_vz = wz * speed;
+
+  /* quick acceleration keeps the fox responsive without feeling slippery */
+  float accel = p->on_ground || p->flying ? 18.0f : 6.0f;
+  p->vel.x += (target_vx - p->vel.x) * fox_clampf(accel * dt, 0.0f, 1.0f);
+  p->vel.z += (target_vz - p->vel.z) * fox_clampf(accel * dt, 0.0f, 1.0f);
+
+  /* --- vertical --- */
+  if (p->flying) {
+    float vy = 0.0f;
+    if (in->act[ACT_JUMP]) vy += FLY_SPEED * 0.75f;
+    if (in->act[ACT_SNEAK]) vy -= FLY_SPEED * 0.75f;
+    p->vel.y += (vy - p->vel.y) * fox_clampf(18.0f * dt, 0.0f, 1.0f);
+  } else {
+    p->vel.y -= GRAVITY * dt;
+    if (p->vel.y < -MAX_FALL) p->vel.y = -MAX_FALL;
+    if (in->press[ACT_JUMP] && p->on_ground) {
+      p->vel.y = JUMP_VEL;
+      p->on_ground = false;
+    }
+  }
+
+  /* --- integrate with per-axis voxel collision --- */
+  vec3 np = p->pos;
+  np.x += p->vel.x * dt;
+  if (box_blocked(w, np)) {
+    if (try_step_up(p, w, np.x, p->pos.z)) {
+      np = p->pos;
+    } else {
+      np.x = p->pos.x;
+      p->vel.x = 0.0f;
+    }
+  }
+  np.z += p->vel.z * dt;
+  if (box_blocked(w, np)) {
+    if (try_step_up(p, w, p->pos.x, np.z)) {
+      np = p->pos;
+    } else {
+      np.z = p->pos.z;
+      p->vel.z = 0.0f;
+    }
+  }
+  np.y += p->vel.y * dt;
+  if (box_blocked(w, np)) {
+    if (p->vel.y < 0.0f) {
+      p->on_ground = true;
+      np.y = (float)(int)(p->pos.y + 0.0001f);
+      while (box_blocked(w, np)) np.y += 0.001f;
+    }
+    p->vel.y = 0.0f;
+  } else if (p->vel.y < -0.01f) {
+    p->on_ground = false;
+  }
+  p->pos = np;
+
+  /* stay inside the world box */
+  float lo = P_HALF_W + 0.02f;
+  float hi_x = (float)w->spec->sx - P_HALF_W - 0.02f;
+  float hi_z = (float)w->spec->sz - P_HALF_W - 0.02f;
+  p->pos.x = fox_clampf(p->pos.x, lo, hi_x);
+  p->pos.z = fox_clampf(p->pos.z, lo, hi_z);
+  if (p->pos.y < -4.0f) {
+    float sp2[3];
+    world_find_spawn(w, sp2);
+    p->pos = v3(sp2[0], sp2[1] + 1.0f, sp2[2]);
+    p->vel = v3(0, 0, 0);
+  }
+  if (p->pos.y + P_HEIGHT > (float)w->height) p->pos.y = (float)w->height - P_HEIGHT - 0.01f;
+
+  /* ground probe, so standing still still reads as grounded */
+  vec3 probe = p->pos;
+  probe.y -= 0.04f;
+  if (p->vel.y <= 0.0f && box_blocked(w, probe)) p->on_ground = true;
+
+  /* --- animation --- */
+  float hs = sqrtf(p->vel.x * p->vel.x + p->vel.z * p->vel.z);
+  p->speed01 = fox_clampf(hs / WALK_SPEED, 0.0f, 1.4f);
+  p->walk_phase += hs * dt * 2.4f;
+  if (p->walk_phase > 1000.0f) p->walk_phase -= 1000.0f;
+
+  if (p->act_cooldown > 0.0f) p->act_cooldown -= dt;
+
+  player_update_target(p, w);
+}

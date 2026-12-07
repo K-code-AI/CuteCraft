@@ -1,0 +1,377 @@
+#include "atlas.h"
+#include "font.h"
+#include "util.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---------------------------------------------------------------- painting */
+
+typedef struct {
+  uint8_t *img; /* ATLAS_PX * ATLAS_PX * 4 */
+  int tile;
+} T;
+
+static void tpx(T t, int x, int y, int r, int g, int b, int a) {
+  if (x < 0 || y < 0 || x >= ATLAS_TILE || y >= ATLAS_TILE) return;
+  int ox = (t.tile % ATLAS_GRID) * ATLAS_TILE;
+  int oy = (t.tile / ATLAS_GRID) * ATLAS_TILE;
+  uint8_t *p = t.img + ((size_t)(oy + y) * ATLAS_PX + (ox + x)) * 4;
+  p[0] = (uint8_t)fox_clampi(r, 0, 255);
+  p[1] = (uint8_t)fox_clampi(g, 0, 255);
+  p[2] = (uint8_t)fox_clampi(b, 0, 255);
+  p[3] = (uint8_t)fox_clampi(a, 0, 255);
+}
+
+static void tfill(T t, int r, int g, int b, int a) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) tpx(t, x, y, r, g, b, a);
+}
+
+/* per-pixel pseudo-random in [-amount, +amount] applied to every channel */
+static int jitter(int x, int y, int tile, int amount) {
+  float n = fox_hashf(x, y, tile, 0x51ab7eu);
+  return (int)((n - 0.5f) * 2.0f * (float)amount);
+}
+
+static void tgrain(T t, int r, int g, int b, int amount) {
+  for (int y = 0; y < ATLAS_TILE; ++y) {
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int j = jitter(x, y, t.tile, amount);
+      tpx(t, x, y, r + j, g + j, b + j, 255);
+    }
+  }
+}
+
+static void speckles(T t, int count, int r, int g, int b, int sz, int seed) {
+  FoxRng rng;
+  rng_seed(&rng, (uint64_t)t.tile * 1315423911u + (uint64_t)seed);
+  for (int i = 0; i < count; ++i) {
+    int x = rng_below(&rng, ATLAS_TILE);
+    int y = rng_below(&rng, ATLAS_TILE);
+    int w = 1 + rng_below(&rng, sz);
+    int h = 1 + rng_below(&rng, sz);
+    int j = rng_below(&rng, 18) - 9;
+    for (int dy = 0; dy < h; ++dy)
+      for (int dx = 0; dx < w; ++dx) tpx(t, x + dx, y + dy, r + j, g + j, b + j, 255);
+  }
+}
+
+static void paint_color(T t, int r, int g, int b) {
+  tgrain(t, r, g, b, 10);
+  /* faint brick-ish seams so large colour walls do not look flat */
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      if (y % 16 == 0 || (x + ((y / 16) & 1) * 8) % 16 == 0) {
+        int j = jitter(x, y, t.tile, 4);
+        tpx(t, x, y, r - 16 + j, g - 16 + j, b - 16 + j, 255);
+      }
+    }
+  speckles(t, 14, r + 18, g + 18, b + 18, 2, 3);
+}
+
+static void paint_grass_top(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int n = jitter(x, y, t.tile, 16);
+      int blade = ((x * 7 + y * 13 + (int)(fox_hashf(x, y, 0, 99u) * 6.0f)) % 11 == 0) ? 14 : 0;
+      tpx(t, x, y, 92 + n + blade, 168 + n + blade, 62 + n / 2, 255);
+    }
+  speckles(t, 22, 112, 190, 76, 2, 7);
+  speckles(t, 10, 72, 138, 50, 2, 11);
+}
+
+static void paint_grass_side(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int n = jitter(x, y, t.tile, 12);
+      int edge = 6 + (int)(fox_hashf(x, 0, 0, 4242u) * 5.0f); /* ragged lip */
+      if (y < edge) {
+        int blade = (y > edge - 3) ? -18 : 0;
+        tpx(t, x, y, 92 + n, 168 + n + blade, 62 + n / 2, 255);
+      } else {
+        tpx(t, x, y, 134 + n, 96 + n, 62 + n / 2, 255);
+      }
+    }
+  speckles(t, 14, 112, 78, 50, 2, 5);
+}
+
+static void paint_dirt(T t) {
+  tgrain(t, 134, 96, 62, 14);
+  speckles(t, 26, 110, 76, 48, 3, 13);
+  speckles(t, 12, 152, 112, 74, 2, 17);
+}
+
+static void paint_log_side(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int stripe = (int)(fox_hashf(x / 4, 0, 0, 777u) * 30.0f) - 15;
+      int n = jitter(x, y, t.tile, 6);
+      int break_row = (y + (int)(fox_hashf(x / 4, 0, 0, 31u) * 9.0f)) % 13 == 0 ? -22 : 0;
+      tpx(t, x, y, 108 + stripe + n + break_row, 76 + stripe * 3 / 4 + n + break_row,
+          46 + stripe / 2 + n + break_row, 255);
+    }
+  speckles(t, 10, 78, 54, 32, 2, 23);
+}
+
+static void paint_log_top(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      float dx = (float)x - 15.5f, dy = (float)y - 15.5f;
+      float d = sqrtf(dx * dx + dy * dy);
+      int n = jitter(x, y, t.tile, 6);
+      if (d > 14.5f) {
+        tpx(t, x, y, 100 + n, 70 + n, 42 + n, 255); /* bark rim */
+      } else {
+        int ring = ((int)(d + fox_hashf(x, y, 0, 5u) * 0.9f) % 3 == 0) ? -20 : 0;
+        tpx(t, x, y, 178 + n + ring, 140 + n + ring, 94 + n + ring, 255);
+      }
+    }
+}
+
+static void paint_plank(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int board = y / 8;
+      int seam = (y % 8 == 0) ? -46 : 0;
+      int grain = (((x + board * 5) * 3 + y) % 17 == 0) ? -12 : 0;
+      int n = jitter(x, y, t.tile, 7);
+      tpx(t, x, y, 176 + n + seam + grain, 134 + n + seam + grain, 86 + n + seam * 3 / 4 + grain, 255);
+    }
+  /* a knot on the second board */
+  for (int y = 9; y < 15; ++y)
+    for (int x = 20; x < 26; ++x) {
+      float dx = (float)x - 23.0f, dy = (float)y - 12.0f;
+      if (dx * dx + dy * dy < 6.0f) tpx(t, x, y, 138, 100, 62, 255);
+    }
+}
+
+static void paint_leaves(T t) {
+  /* clusters of green blobs with transparent gaps between them */
+  tfill(t, 0, 0, 0, 0);
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      float n = fox_hashf(x / 3, y / 3, 0, 1234u) * 0.5f + fox_hashf(x, y, 0, 991u) * 0.5f;
+      if (n < 0.34f) continue; /* hole */
+      int dark = (n < 0.5f) ? -26 : 0;
+      int j = jitter(x, y, t.tile, 12);
+      tpx(t, x, y, 58 + j + dark, 132 + j + dark, 52 + j / 2 + dark, 255);
+    }
+  speckles(t, 16, 78, 156, 64, 2, 29);
+}
+
+static void paint_stone(T t) {
+  tgrain(t, 136, 136, 142, 12);
+  speckles(t, 18, 118, 118, 124, 3, 31);
+  speckles(t, 8, 154, 154, 160, 2, 37);
+}
+
+static void paint_cobble(T t) {
+  tfill(t, 86, 86, 92, 255); /* mortar */
+  for (int by = 0; by < 4; ++by) {
+    for (int bx = 0; bx < 4; ++bx) {
+      int ox = bx * 8 + (int)(fox_hashf(bx, by, 0, 61u) * 2.0f);
+      int oy = by * 8 + (int)(fox_hashf(bx, by, 0, 71u) * 2.0f);
+      int tone = 128 + (int)(fox_hashf(bx, by, 0, 83u) * 34.0f);
+      for (int y = 0; y < 7; ++y)
+        for (int x = 0; x < 7; ++x) {
+          float dx = (float)x - 3.0f, dy = (float)y - 3.0f;
+          if (dx * dx + dy * dy > 11.5f) continue;
+          int j = jitter(x + ox, y + oy, t.tile, 9);
+          int hi = (x + y < 5) ? 12 : -8;
+          tpx(t, ox + x, oy + y, tone + j + hi, tone + j + hi, tone + 6 + j + hi, 255);
+        }
+    }
+  }
+}
+
+static void paint_slate(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int band = (y / 5) % 2 ? 10 : -10;
+      int crack = ((x + y * 2) % 23 == 0) ? -18 : 0;
+      int n = jitter(x, y, t.tile, 7);
+      tpx(t, x, y, 86 + band + n + crack, 92 + band + n + crack, 102 + band + n + crack, 255);
+    }
+}
+
+static void paint_sand(T t) {
+  tgrain(t, 222, 206, 158, 8);
+  speckles(t, 20, 236, 222, 178, 1, 41);
+  speckles(t, 10, 196, 178, 132, 1, 43);
+}
+
+static void paint_water(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      float w = sinf((float)x * 0.42f + (float)y * 0.17f) * 10.0f;
+      float w2 = sinf((float)y * 0.63f) * 7.0f;
+      int n = jitter(x, y, t.tile, 6);
+      tpx(t, x, y, 54 + n + (int)w, 124 + n + (int)w, 198 + n + (int)(w + w2), 168);
+    }
+}
+
+static void paint_sky(T t, int zr, int zg, int zb, int hr, int hg, int hb) {
+  /* vertical gradient with a 4x4 bayer dither so the sky never band */
+  static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  for (int y = 0; y < ATLAS_TILE; ++y) {
+    float k = (float)y / (float)(ATLAS_TILE - 1);
+    k = k * k * (3.0f - 2.0f * k) * 0.35f + k * 0.65f;
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int d = (bayer[y & 3][x & 3] - 8) ;
+      tpx(t, x, y, (int)fox_lerp((float)zr, (float)hr, k) + d,
+          (int)fox_lerp((float)zg, (float)hg, k) + d, (int)fox_lerp((float)zb, (float)hb, k) + d, 255);
+    }
+  }
+}
+
+static void paint_stars(T t) {
+  tfill(t, 0, 0, 0, 0);
+  FoxRng rng;
+  rng_seed(&rng, 0x5eedf09aull);
+  for (int i = 0; i < 70; ++i) {
+    int x = rng_below(&rng, ATLAS_TILE), y = rng_below(&rng, ATLAS_TILE);
+    int b = 150 + rng_below(&rng, 105);
+    int a = 90 + rng_below(&rng, 165);
+    tpx(t, x, y, b, b, b + 12, a);
+    if (b > 235) tpx(t, x + 1, y, b - 60, b - 60, b - 40, 70);
+  }
+}
+
+static void disc(T t, float cx, float cy, float rad, int r, int g, int b, float soft) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      float dx = (float)x - cx, dy = (float)y - cy;
+      float d = sqrtf(dx * dx + dy * dy);
+      float a = 1.0f - (d - (rad - soft)) / soft;
+      a = fox_clampf(a, 0.0f, 1.0f);
+      if (a > 0.0f) tpx(t, x, y, r, g, b, (int)(a * 255.0f));
+    }
+}
+
+static void paint_sun(T t) {
+  tfill(t, 0, 0, 0, 0);
+  disc(t, 15.5f, 15.5f, 14.0f, 255, 240, 190, 8.0f);
+  disc(t, 15.5f, 15.5f, 9.5f, 255, 252, 235, 4.0f);
+}
+
+static void paint_moon(T t) {
+  tfill(t, 0, 0, 0, 0);
+  disc(t, 15.5f, 15.5f, 12.0f, 236, 238, 246, 4.0f);
+  FoxRng rng;
+  rng_seed(&rng, 77u);
+  for (int i = 0; i < 7; ++i) {
+    float a = rng_float(&rng) * 6.2832f, rr = rng_float(&rng) * 6.5f;
+    float cr = 1.2f + rng_float(&rng) * 1.8f;
+    int cx = (int)(15.5f + cosf(a) * rr), cy = (int)(15.5f + sinf(a) * rr);
+    for (int y = -3; y <= 3; ++y)
+      for (int x = -3; x <= 3; ++x) {
+        if ((float)(x * x + y * y) > cr * cr) continue;
+        uint8_t *base = t.img + ((size_t)((t.tile / ATLAS_GRID) * ATLAS_TILE + cy + y) * ATLAS_PX +
+                                 ((t.tile % ATLAS_GRID) * ATLAS_TILE + cx + x)) * 4;
+        if (base[3] > 200) { base[0] = 205; base[1] = 208; base[2] = 218; }
+      }
+  }
+}
+
+static void paint_grit(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      float n = fox_hashf(x, y, 0, 555u);
+      if (n < 0.2f) continue;
+      int g = 120 + (int)(n * 110.0f);
+      tpx(t, x, y, g, g, g, 255);
+    }
+}
+
+static void paint_fur(T t, int r, int g, int b, int len) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int strand = (((x + (y / 4) * 2) * 5 + y) % len == 0) ? -16 : 0;
+      int n = jitter(x, y, t.tile, 9);
+      tpx(t, x, y, r + n + strand, g + n + strand, b + n + strand, 255);
+    }
+  speckles(t, 10, r + 16, g + 16, b + 16, 2, 53);
+}
+
+/* --------------------------------------------------------------- building */
+
+void atlas_build(GLuint *out_atlas, GLuint *out_font) {
+  static uint8_t img[ATLAS_PX * ATLAS_PX * 4];
+  memset(img, 255, sizeof(img));
+
+  T t;
+  t.img = img;
+
+  t.tile = TL_COLOR_A; paint_color(t, 224, 122, 44);
+  t.tile = TL_COLOR_B; paint_color(t, 58, 168, 166);
+  t.tile = TL_COLOR_C; paint_color(t, 150, 96, 196);
+  t.tile = TL_GRASS_TOP; paint_grass_top(t);
+  t.tile = TL_GRASS_SIDE; paint_grass_side(t);
+  t.tile = TL_DIRT; paint_dirt(t);
+  t.tile = TL_LOG_SIDE; paint_log_side(t);
+  t.tile = TL_LOG_TOP; paint_log_top(t);
+  t.tile = TL_PLANK; paint_plank(t);
+  t.tile = TL_LEAVES; paint_leaves(t);
+  t.tile = TL_STONE; paint_stone(t);
+  t.tile = TL_COBBLE; paint_cobble(t);
+  t.tile = TL_SLATE; paint_slate(t);
+  t.tile = TL_SAND; paint_sand(t);
+  t.tile = TL_WATER; paint_water(t);
+  t.tile = TL_WHITE; tfill(t, 255, 255, 255, 255);
+  t.tile = TL_FUR_ORANGE; paint_fur(t, 214, 118, 46, 7);
+  t.tile = TL_FUR_CREAM; paint_fur(t, 240, 228, 206, 9);
+  t.tile = TL_FUR_DARK; paint_fur(t, 62, 48, 44, 6);
+  t.tile = TL_FUR_BLACK; tgrain(t, 26, 24, 24, 6);
+  t.tile = TL_RABBIT_TAN; paint_fur(t, 196, 168, 132, 9);
+  t.tile = TL_RABBIT_CREAM; paint_fur(t, 236, 226, 210, 11);
+  t.tile = TL_CHICK_WHITE; paint_fur(t, 240, 238, 232, 5);
+  t.tile = TL_CHICK_COMB; tgrain(t, 214, 64, 58, 8);
+  t.tile = TL_CHICK_BEAK; tgrain(t, 238, 180, 60, 7);
+  t.tile = TL_DEER_BROWN; paint_fur(t, 156, 108, 68, 8);
+  t.tile = TL_DEER_CREAM; paint_fur(t, 226, 206, 178, 10);
+  t.tile = TL_DEER_HOOF; tgrain(t, 62, 52, 46, 6);
+  t.tile = TL_TAIL_TIP; paint_fur(t, 242, 238, 232, 9);
+  t.tile = TL_STONE_SMOOTH; tgrain(t, 156, 156, 160, 8);
+  t.tile = TL_MOSS; paint_fur(t, 96, 140, 66, 6);
+  t.tile = TL_LEAF_DARK; paint_leaves(t);
+  t.tile = TL_SKY_DAY; paint_sky(t, 74, 138, 226, 198, 224, 244);
+  t.tile = TL_SKY_NIGHT; paint_sky(t, 8, 12, 34, 42, 52, 92);
+  t.tile = TL_STARS; paint_stars(t);
+  t.tile = TL_SUN; paint_sun(t);
+  t.tile = TL_MOON; paint_moon(t);
+  t.tile = TL_GRIT; paint_grit(t);
+  t.tile = TL_PAW; tgrain(t, 58, 46, 42, 6);
+  t.tile = TL_EAR_INNER; tgrain(t, 128, 78, 84, 7);
+
+
+  glGenTextures(1, out_atlas);
+  glBindTexture(GL_TEXTURE_2D, *out_atlas);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ATLAS_PX, ATLAS_PX, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+  atlas_font_upload(out_font);
+}
+
+void atlas_tile_uv(int tile, float *u0, float *v0, float *u1, float *v1) {
+  float s = 1.0f / (float)ATLAS_GRID;
+  float half = 0.5f / (float)ATLAS_PX;
+  *u0 = (float)(tile % ATLAS_GRID) * s + half;
+  *v0 = (float)(tile / ATLAS_GRID) * s + half;
+  *u1 = *u0 + s - 2.0f * half;
+  *v1 = *v0 + s - 2.0f * half;
+}
+
+void atlas_sub_uv(int tile, int tx, int ty, int tw, int th, float *u, float *v) {
+  float s = 1.0f / (float)ATLAS_PX;
+  *u = ((float)(tile % ATLAS_GRID) * ATLAS_TILE + (float)tx + 0.5f) * s;
+  *v = ((float)(tile / ATLAS_GRID) * ATLAS_TILE + (float)ty + 0.5f) * s;
+  (void)tw;
+  (void)th;
+}

@@ -1,0 +1,43 @@
+/* Foxcraft - the fox player: movement, collision and animation state. */
+#ifndef FOX_PLAYER_H
+#define FOX_PLAYER_H
+
+#include "input.h"
+#include "world.h"
+
+#define HOTBAR_SLOTS 12
+#define P_HALF_W 0.31f
+#define P_HEIGHT 1.30f
+#define P_EYE 1.18f
+#define P_REACH 6.0f
+
+typedef struct {
+  vec3 pos; /* feet */
+  vec3 vel;
+  float yaw, pitch;
+  bool on_ground;
+  bool flying;
+  bool third_person;
+  bool sneak;
+  float walk_phase;
+  float speed01; /* 0..1 of walking speed, drives the leg animation */
+
+  int hotbar[HOTBAR_SLOTS];
+  int sel;
+
+  bool has_target;
+  int tx, ty, tz; /* targeted voxel */
+  int nx, ny, nz; /* face normal, where a new block would go */
+  Block target;
+  float act_cooldown;
+  float jump_edge_time; /* for double-tap fly toggle */
+} Player;
+
+void player_init(Player *p, const World *w);
+void player_update(Player *p, const World *w, const Intent *in, float dt);
+vec3 player_eye(const Player *p);
+vec3 player_look(const Player *p);
+void player_update_target(Player *p, const World *w);
+void player_hotbar_give(Player *p, Block b);
+
+#endif /* FOX_PLAYER_H */

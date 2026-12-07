@@ -1,0 +1,264 @@
+#include "cfg.h"
+#include "util.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+Config cfg;
+static char g_dir[512] = ".";
+
+const WorldSpec *world_spec(WorldPreset p) {
+  static const WorldSpec specs[WP_COUNT] = {
+      {"small", 96, 48, 96, 72, 17, 9.0f, 6.0f, 0.17f},
+      {"medium", 128, 64, 128, 96, 22, 13.0f, 13.0f, 0.14f},
+      {"large", 192, 64, 192, 80, 22, 16.0f, 19.0f, 0.12f},
+  };
+  return &specs[fox_clampi((int)p, 0, WP_COUNT - 1)];
+}
+
+WorldPreset world_preset_by_name(const char *name, WorldPreset fallback) {
+  for (int i = 0; i < WP_COUNT; ++i)
+    if (strcasecmp(name, world_spec((WorldPreset)i)->name) == 0) return (WorldPreset)i;
+  return fallback;
+}
+
+static const char *const k_action_names[ACT_COUNT] = {
+    "jump", "sneak", "break", "place", "fly", "view", "prev", "next", "menu", "help", "quit",
+};
+
+const char *action_name(Action a) {
+  return (a >= 0 && a < ACT_COUNT) ? k_action_names[a] : "?";
+}
+
+Action action_by_name(const char *name, Action fallback) {
+  for (int i = 0; i < ACT_COUNT; ++i)
+    if (strcasecmp(name, k_action_names[i]) == 0) return (Action)i;
+  return fallback;
+}
+
+/* Controller button numbers are the SDL_GameControllerButton values and have been
+ * stable since SDL 2.0.0; spelled out here so this file needs no SDL include. */
+static const struct { const char *name; int id; } k_buttons[] = {
+    {"a", 0},   {"b", 1},    {"x", 2},     {"y", 3},       {"back", 4},   {"select", 4},
+    {"guide", 5}, {"start", 6}, {"l3", 7},  {"r3", 8},      {"l1", 9},     {"lb", 9},
+    {"r1", 10},  {"rb", 10},  {"dpad_up", 11}, {"dpad_down", 12}, {"dpad_left", 13},
+    {"dpad_right", 14}, {"none", -1},
+};
+
+static int button_by_name(const char *s) {
+  for (size_t i = 0; i < sizeof(k_buttons) / sizeof(k_buttons[0]); ++i)
+    if (strcasecmp(s, k_buttons[i].name) == 0) return k_buttons[i].id;
+  return -2; /* unknown */
+}
+
+/* SDL keycodes: printable characters are ASCII; the rest use the SDLK_* numbers. */
+static int key_by_name(const char *s) {
+  if (!strcasecmp(s, "space")) return 32;
+  if (!strcasecmp(s, "tab")) return 9;
+  if (!strcasecmp(s, "enter")) return 13;
+  if (!strcasecmp(s, "esc") || !strcasecmp(s, "escape")) return 27;
+  if (!strcasecmp(s, "up")) return 0x40000052;
+  if (!strcasecmp(s, "down")) return 0x40000051;
+  if (!strcasecmp(s, "left")) return 0x40000050;
+  if (!strcasecmp(s, "right")) return 0x4000004F;
+  if (!strcasecmp(s, "lshift")) return 0x400000E1; /* SDLK_LSHIFT */
+  if (!strcasecmp(s, "none")) return 0;
+  if (s[0] && !s[1]) {
+    unsigned char c = (unsigned char)s[0];
+    if (c >= 'A' && c <= 'Z') c = (unsigned char)tolower(c);
+    return c;
+  }
+  return -1;
+}
+
+void cfg_defaults(Config *c) {
+  memset(c, 0, sizeof(*c));
+  c->look_sens_x = 2.6f;
+  c->look_sens_y = 2.2f;
+  c->deadzone_move = 0.20f;
+  c->deadzone_look = 0.18f;
+  c->invert_y = false;
+  c->invert_x = false;
+  c->swap_sticks = false;
+  c->dpad_look = false;
+  c->fov_deg = 72.0f;
+  c->third_dist = 2.9f;
+  c->third_height = 1.5f;
+  c->preset = WP_MEDIUM;
+  c->seed = 20231218u;
+  c->fps_cap = 60;
+  c->render_scale_pct = 100;
+  c->view_dist = 0;
+  c->day_night = true;
+  c->day_length_sec = 360.0f;
+  c->sound = true;
+  c->volume_pct = 70;
+  c->autosave_sec = 90;
+  c->show_fps = true;
+
+  for (int i = 0; i < ACT_COUNT; ++i) {
+    c->binds[i].btn = -1;
+    c->binds[i].btn2 = -1;
+    c->binds[i].key = 0;
+    c->binds[i].key2 = 0;
+  }
+  c->binds[ACT_JUMP].btn = 0;   c->binds[ACT_JUMP].key = 32;      /* A / space */
+  c->binds[ACT_SNEAK].btn = 1;   c->binds[ACT_SNEAK].key = 0x400000E1; /* B / left shift */
+  c->binds[ACT_BREAK].btn = 2;   c->binds[ACT_BREAK].btn2 = 10;   /* X, R1 */
+  c->binds[ACT_BREAK].key = 'e'; /* mouse left is bound in input.c as well */
+  c->binds[ACT_PLACE].btn = 3;   c->binds[ACT_PLACE].btn2 = 9;    /* Y, L1 */
+  c->binds[ACT_PLACE].key = 'q';
+  c->binds[ACT_FLY].btn = 4;     /* SELECT toggles fly on the device... */
+  c->binds[ACT_FLY].key = 'f';
+  c->binds[ACT_VIEW].btn = 8;    c->binds[ACT_VIEW].key = 'c';    /* R3 stick click */
+  c->binds[ACT_VIEW].btn2 = 5;
+  c->binds[ACT_PREV].btn = 13;   c->binds[ACT_PREV].key = 'z';    /* dpad left */
+  c->binds[ACT_NEXT].btn = 14;   c->binds[ACT_NEXT].key = 'v';    /* dpad right */
+  c->binds[ACT_MENU].btn = 6;    c->binds[ACT_MENU].key = 27;     /* START / esc */
+  c->binds[ACT_HELP].btn2 = 7;   c->binds[ACT_HELP].key = 'h';    /* L3 stick click */
+  c->binds[ACT_QUIT].key = 'x';   /* keyboard only; device quits from the menu */
+}
+
+static char *trim(char *s) {
+  while (*s && isspace((unsigned char)*s)) s++;
+  char *end = s + strlen(s);
+  while (end > s && isspace((unsigned char)end[-1])) *--end = '\0';
+  return s;
+}
+
+static bool parse_bool(const char *v, bool fallback) {
+  if (!strcasecmp(v, "1") || !strcasecmp(v, "true") || !strcasecmp(v, "yes") || !strcasecmp(v, "on")) return true;
+  if (!strcasecmp(v, "0") || !strcasecmp(v, "false") || !strcasecmp(v, "no") || !strcasecmp(v, "off")) return false;
+  return fallback;
+}
+
+bool cfg_load(Config *c, const char *path) {
+  size_t len = 0;
+  char *text = fox_read_file(path, &len);
+  if (!text) return false;
+
+  int applied = 0;
+  for (char *line = strtok(text, "\n"); line; line = strtok(NULL, "\n")) {
+    char *hash = strchr(line, '#');
+    if (hash) *hash = '\0';
+    char *eq = strchr(line, '=');
+    if (!eq) continue;
+    *eq = '\0';
+    char *key = trim(line);
+    char *val = trim(eq + 1);
+    if (!*key) continue;
+
+    /* action_<name> keys are handled specially: action_jump = X, R1 */
+    if (!strncmp(key, "action_", 7)) {
+      Action a = action_by_name(key + 7, ACT_COUNT);
+      if (a == ACT_COUNT) continue;
+      char *save = NULL;
+      int slot = 0;
+      for (char *tok = strtok_r(val, ", ", &save); tok; tok = strtok_r(NULL, ", ", &save)) {
+        int b = button_by_name(tok);
+        if (b >= -1) {
+          if (slot == 0) c->binds[a].btn = b; else if (slot == 1) c->binds[a].btn2 = b;
+          slot++;
+          continue;
+        }
+        int k = key_by_name(tok);
+        if (k >= 0) {
+          if (slot == 0) c->binds[a].key = k; else c->binds[a].key2 = k;
+          slot++;
+        }
+      }
+      applied++;
+      continue;
+    }
+
+    if (!strcmp(key, "look_sens_x")) c->look_sens_x = (float)atof(val);
+    else if (!strcmp(key, "look_sens_y")) c->look_sens_y = (float)atof(val);
+    else if (!strcmp(key, "deadzone_move")) c->deadzone_move = (float)atof(val);
+    else if (!strcmp(key, "deadzone_look")) c->deadzone_look = (float)atof(val);
+    else if (!strcmp(key, "invert_y")) c->invert_y = parse_bool(val, c->invert_y);
+    else if (!strcmp(key, "invert_x")) c->invert_x = parse_bool(val, c->invert_x);
+    else if (!strcmp(key, "swap_sticks")) c->swap_sticks = parse_bool(val, c->swap_sticks);
+    else if (!strcmp(key, "dpad_look")) c->dpad_look = parse_bool(val, c->dpad_look);
+    else if (!strcmp(key, "fov")) c->fov_deg = (float)atof(val);
+    else if (!strcmp(key, "third_dist")) c->third_dist = (float)atof(val);
+    else if (!strcmp(key, "third_height")) c->third_height = (float)atof(val);
+    else if (!strcmp(key, "world")) c->preset = world_preset_by_name(val, c->preset);
+    else if (!strcmp(key, "seed")) c->seed = (uint32_t)strtoul(val, NULL, 10);
+    else if (!strcmp(key, "fps_cap")) c->fps_cap = fox_clampi(atoi(val), 0, 240);
+    else if (!strcmp(key, "render_scale")) c->render_scale_pct = fox_clampi(atoi(val), 40, 100);
+    else if (!strcmp(key, "view_distance")) c->view_dist = fox_clampi(atoi(val), 0, 256);
+    else if (!strcmp(key, "day_night")) c->day_night = parse_bool(val, c->day_night);
+    else if (!strcmp(key, "day_length")) c->day_length_sec = (float)atof(val);
+    else if (!strcmp(key, "sound")) c->sound = parse_bool(val, c->sound);
+    else if (!strcmp(key, "volume")) c->volume_pct = fox_clampi(atoi(val), 0, 100);
+    else if (!strcmp(key, "autosave")) c->autosave_sec = fox_clampi(atoi(val), 0, 3600);
+    else if (!strcmp(key, "show_fps")) c->show_fps = parse_bool(val, c->show_fps);
+    else continue;
+    applied++;
+  }
+  free(text);
+  fox_log("cfg: %s applied (%d options)", path, applied);
+  return true;
+}
+
+bool cfg_write_template(const char *path) {
+  static const char *tpl =
+      "# Foxcraft settings - edit, then restart the game.\n"
+      "# Lines starting with # are comments. Missing entries keep the default.\n"
+      "\n"
+      "# Look speed in radians per second at full stick deflection.\n"
+      "look_sens_x = 2.6\n"
+      "look_sens_y = 2.2\n"
+      "deadzone_move = 0.20\n"
+      "deadzone_look = 0.18\n"
+      "invert_y = 0\n"
+      "invert_x = 0\n"
+      "swap_sticks = 0\n"
+      "dpad_look = 0\n"
+      "\n"
+      "fov = 72\n"
+      "third_dist = 2.9\n"
+      "third_height = 1.5\n"
+      "\n"
+      "# world = small | medium | large   (new worlds only, saved worlds keep their size)\n"
+      "world = medium\n"
+      "seed = 20231218\n"
+      "\n"
+      "# fps_cap 0 = uncapped. render_scale 50 renders at half resolution and upscales.\n"
+      "# view_distance 0 = use the preset default.\n"
+      "fps_cap = 60\n"
+      "render_scale = 100\n"
+      "view_distance = 0\n"
+      "\n"
+      "day_night = 1\n"
+      "day_length = 360\n"
+      "sound = 1\n"
+      "volume = 70\n"
+      "autosave = 90\n"
+      "show_fps = 1\n"
+      "\n"
+      "# Controls. Buttons: a b x y l1 r1 l2 r2 l3 r3 start back dpad_up dpad_down dpad_left dpad_right\n"
+      "# Keys: single characters, or space tab enter esc up down left right none\n"
+      "action_jump = A, space\n"
+      "action_sneak = B, lshift\n"
+      "action_break = X, R1, e\n"
+      "action_place = Y, L1, q\n"
+      "action_fly = SELECT, f\n"
+      "action_view = R3, c\n"
+      "action_prev = dpad_left, z\n"
+      "action_next = dpad_right, v\n"
+      "action_menu = START, esc\n"
+      "action_help = L3, h\n"
+      "action_quit = none\n";
+  return fox_write_file_atomic(path, tpl, strlen(tpl));
+}
+
+const char *cfg_data_dir(void) { return g_dir; }
+
+void cfg_set_data_dir(const char *dir) {
+  if (!dir || !*dir) return;
+  snprintf(g_dir, sizeof(g_dir), "%s", dir);
+}

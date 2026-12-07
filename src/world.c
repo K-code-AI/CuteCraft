@@ -1,0 +1,487 @@
+#include "world.h"
+#include "atlas.h"
+#include "noise.h"
+#include "util.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ALL6(t) {t, t, t, t, t, t}
+
+const BlockInfo k_blocks[BLK_COUNT] = {
+    [BLK_AIR] = {"AIR", ALL6(0), 0, 0, 0, 0},
+    [BLK_COLOR_A] = {"ORANGE", ALL6(TL_COLOR_A), 1, 1, 0, 0},
+    [BLK_COLOR_B] = {"TEAL", ALL6(TL_COLOR_B), 1, 1, 0, 0},
+    [BLK_COLOR_C] = {"VIOLET", ALL6(TL_COLOR_C), 1, 1, 0, 0},
+    [BLK_GRASS] = {"GRASS",
+                   {TL_GRASS_SIDE, TL_GRASS_SIDE, TL_GRASS_TOP, TL_DIRT, TL_GRASS_SIDE, TL_GRASS_SIDE},
+                   1, 1, 0, 0},
+    [BLK_DIRT] = {"DIRT", ALL6(TL_DIRT), 1, 1, 0, 0},
+    [BLK_LOG] = {"LOG",
+                 {TL_LOG_SIDE, TL_LOG_SIDE, TL_LOG_TOP, TL_LOG_TOP, TL_LOG_SIDE, TL_LOG_SIDE},
+                 1, 1, 0, 0},
+    [BLK_PLANK] = {"PLANK", ALL6(TL_PLANK), 1, 1, 0, 0},
+    [BLK_LEAVES] = {"LEAVES", ALL6(TL_LEAVES), 1, 0, 1, 0},
+    [BLK_STONE] = {"STONE", ALL6(TL_STONE), 1, 1, 0, 0},
+    [BLK_COBBLE] = {"COBBLE", ALL6(TL_COBBLE), 1, 1, 0, 0},
+    [BLK_SLATE] = {"SLATE", ALL6(TL_SLATE), 1, 1, 0, 0},
+    [BLK_SAND] = {"SAND", ALL6(TL_SAND), 1, 1, 0, 0},
+    [BLK_WATER] = {"WATER", ALL6(TL_WATER), 0, 0, 0, 1},
+};
+
+/* ------------------------------------------------------------------ storage */
+
+static inline int voxel_index(int x, int y, int z) {
+  return (y * CHUNK_XZ + z) * CHUNK_XZ + x;
+}
+
+Chunk *world_chunk(const World *w, int cx, int cz) {
+  return chunk_inb(w, cx, cz) ? &w->chunks[chunk_index(w, cx, cz)] : NULL;
+}
+
+bool world_init(World *w, WorldPreset preset, uint32_t seed) {
+  memset(w, 0, sizeof(*w));
+  w->preset = preset;
+  w->spec = world_spec(preset);
+  w->seed = seed ? seed : 1u;
+  w->height = w->spec->sy;
+  w->water_y = w->spec->water_y;
+  w->gx = (w->spec->sx + CHUNK_XZ - 1) / CHUNK_XZ;
+  w->gz = (w->spec->sz + CHUNK_XZ - 1) / CHUNK_XZ;
+  w->chunks = (Chunk *)calloc((size_t)w->gx * (size_t)w->gz, sizeof(Chunk));
+  if (!w->chunks) return false;
+  w->deltas.cap = 1024;
+  w->deltas.mask = w->deltas.cap - 1;
+  w->deltas.slots = (DeltaSlot *)calloc((size_t)w->deltas.cap, sizeof(DeltaSlot));
+  if (!w->deltas.slots) {
+    free(w->chunks);
+    w->chunks = NULL;
+    return false;
+  }
+  fox_log("world %s %dx%dx%d (%d chunks), water line %d, seed %u", w->spec->name, w->spec->sx,
+          w->height, w->spec->sz, w->gx * w->gz, w->water_y, w->seed);
+  return true;
+}
+
+void world_free(World *w) {
+  if (!w->chunks) return;
+  for (int i = 0; i < w->gx * w->gz; ++i) free(w->chunks[i].v);
+  free(w->chunks);
+  free(w->deltas.slots);
+  memset(w, 0, sizeof(*w));
+}
+
+Block world_get(const World *w, int x, int y, int z) {
+  if (!world_inb(w, x, y, z)) return BLK_AIR;
+  const Chunk *c = &w->chunks[chunk_index(w, x / CHUNK_XZ, z / CHUNK_XZ)];
+  if (!c->v) return BLK_AIR;
+  return (Block)c->v[voxel_index(x & (CHUNK_XZ - 1), y, z & (CHUNK_XZ - 1))];
+}
+
+bool world_solid_at(const World *w, int x, int y, int z) {
+  return k_blocks[world_get(w, x, y, z)].solid;
+}
+bool world_opaque_at(const World *w, int x, int y, int z) {
+  return k_blocks[world_get(w, x, y, z)].opaque;
+}
+
+/* --------------------------------------------------------------- change log */
+
+static uint32_t delta_key(int x, int y, int z, int sz, int sy) {
+  return (uint32_t)((x * sy + y) * sz + z) + 1u; /* 0 stays reserved for "empty" */
+}
+
+static bool deltas_grow(DeltaMap *d) {
+  int cap = d->cap * 2;
+  if (cap > (1 << 22)) return false;
+  DeltaSlot *slots = (DeltaSlot *)calloc((size_t)cap, sizeof(DeltaSlot));
+  if (!slots) return false;
+  int mask = cap - 1;
+  for (int i = 0; i < d->cap; ++i) {
+    if (!d->slots[i].key) continue;
+    uint32_t h = fox_hash_u32(d->slots[i].key) & (uint32_t)mask;
+    while (slots[h].key) h = (h + 1u) & (uint32_t)mask;
+    slots[h] = d->slots[i];
+  }
+  free(d->slots);
+  d->slots = slots;
+  d->cap = cap;
+  d->mask = mask;
+  return true;
+}
+
+void world_deltas_reset(World *w) {
+  free(w->deltas.slots);
+  w->deltas.cap = 1024;
+  w->deltas.mask = 1023;
+  w->deltas.count = 0;
+  w->deltas.slots = (DeltaSlot *)calloc((size_t)w->deltas.cap, sizeof(DeltaSlot));
+}
+
+bool world_deltas_put(World *w, int x, int y, int z, Block b) {
+  DeltaMap *d = &w->deltas;
+  if ((d->count + 1) * 2 > d->cap && !deltas_grow(d)) return false;
+  uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
+  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
+  while (d->slots[h].key && d->slots[h].key != k) h = (h + 1u) & (uint32_t)d->mask;
+  if (!d->slots[h].key) {
+    d->slots[h].key = k;
+    d->count++;
+  }
+  d->slots[h].val = (uint8_t)b;
+  return true;
+}
+
+bool world_deltas_get(const World *w, int x, int y, int z, Block *out) {
+  const DeltaMap *d = &w->deltas;
+  if (!d->count) return false;
+  uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
+  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
+  while (d->slots[h].key) {
+    if (d->slots[h].key == k) {
+      *out = (Block)d->slots[h].val;
+      return true;
+    }
+    h = (h + 1u) & (uint32_t)d->mask;
+  }
+  return false;
+}
+
+void world_set(World *w, int x, int y, int z, Block b) {
+  if (!world_inb(w, x, y, z)) return;
+  Chunk *c = &w->chunks[chunk_index(w, x / CHUNK_XZ, z / CHUNK_XZ)];
+  if (!c->v) return;
+  int lx = x & (CHUNK_XZ - 1), lz = z & (CHUNK_XZ - 1);
+  int idx = voxel_index(lx, y, lz);
+  if (c->v[idx] == (uint8_t)b) return;
+  c->v[idx] = (uint8_t)b;
+  world_deltas_put(w, x, y, z, b);
+  if (b != BLK_AIR && y + 1 > c->top) c->top = (int16_t)(y + 1);
+  c->dirty = 1;
+  /* faces on the seam belong to the neighbour's mesh too */
+  if (lx == 0) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ - 1, z / CHUNK_XZ);
+    if (n && n->gen) n->dirty = 1;
+  }
+  if (lx == CHUNK_XZ - 1) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ + 1, z / CHUNK_XZ);
+    if (n && n->gen) n->dirty = 1;
+  }
+  if (lz == 0) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ, z / CHUNK_XZ - 1);
+    if (n && n->gen) n->dirty = 1;
+  }
+  if (lz == CHUNK_XZ - 1) {
+    Chunk *n = world_chunk(w, x / CHUNK_XZ, z / CHUNK_XZ + 1);
+    if (n && n->gen) n->dirty = 1;
+  }
+}
+
+/* ------------------------------------------------------------ terrain shape */
+
+static float terrain_height_f(const World *w, float x, float z) {
+  float n = fbm2(x * 0.0135f, z * 0.0135f, 4, w->seed);
+  float ridge = ridge2(x * 0.0055f, z * 0.0055f, 3, w->seed ^ 0x515a7u);
+  float mount = fox_smooth_between(0.58f, 0.92f, ridge) * w->spec->mountain_amt;
+  float basin = fox_smooth_between(0.60f, 0.88f, fbm2(x * 0.021f, z * 0.021f, 2, w->seed ^ 0x2a7b3u));
+  float h = (float)w->water_y + 2.5f + (n - 0.5f) * w->spec->hill_amt + mount - basin * 8.0f;
+  /* a flat apron near the border keeps the visible world edge tidy */
+  float ex = fox_minf(x, (float)(w->spec->sx - 1 - x));
+  float ez = fox_minf(z, (float)(w->spec->sz - 1 - z));
+  float edge = fox_minf(ex, ez);
+  if (edge < 6.0f) {
+    float k = 1.0f - edge / 6.0f;
+    h = fox_lerp(h, (float)(w->water_y + 1), k * k);
+  }
+  return h;
+}
+
+int world_surface_y(const World *w, int x, int z) {
+  int h = (int)(terrain_height_f(w, (float)x, (float)z) + 0.5f);
+  return fox_clampi(h, 2, w->height - 9);
+}
+
+/* Deterministic per-column feature tables, cheap enough to redo every time. */
+static int tree_cell_size(void) { return 6; }
+
+typedef struct {
+  bool ok;
+  int x, z;   /* trunk column */
+  int base_y; /* ground level under the trunk */
+  int trunk;  /* logs from base_y+1 up */
+  int species;
+} TreePlan;
+
+static TreePlan tree_plan_at(const World *w, int cellx, int cellz) {
+  TreePlan p;
+  memset(&p, 0, sizeof(p));
+  int cs = tree_cell_size();
+  float r = fox_hashf(cellx, cellz, 0, w->seed ^ 0x13579bd);
+  if (r > w->spec->tree_density) return p;
+  float jx = fox_hashf(cellx, cellz, 1, w->seed ^ 0x2468acf);
+  float jz = fox_hashf(cellx, cellz, 2, w->seed ^ 0x3579bdf);
+  p.x = cellx * cs + (int)(jx * (float)(cs - 2)) + 1;
+  p.z = cellz * cs + (int)(jz * (float)(cs - 2)) + 1;
+  if (p.x < 2 || p.z < 2 || p.x > w->spec->sx - 3 || p.z > w->spec->sz - 3) return p;
+  p.base_y = world_surface_y(w, p.x, p.z);
+  if (p.base_y <= w->water_y + 1) return p; /* no trees in sand or water */
+  /* keep trees off bare rock */
+  if (fox_smooth_between(0.74f, 0.86f, fbm2((float)p.x * 0.05f, (float)p.z * 0.05f, 2, w->seed ^ 0x91u)) > 0.5f)
+    return p;
+  float th = fox_hashf(cellx, cellz, 3, w->seed ^ 0xabcd1u);
+  p.trunk = 4 + (int)(th * 3.0f);
+  p.species = (int)(fox_hashf(cellx, cellz, 4, w->seed ^ 0x77u) * 2.0f);
+  p.ok = true;
+  return p;
+}
+
+typedef struct {
+  bool ok;
+  float x, z, y, r;
+  Block b;
+} BoulderPlan;
+
+static BoulderPlan boulder_plan_at(const World *w, int cellx, int cellz) {
+  BoulderPlan p;
+  memset(&p, 0, sizeof(p));
+  float r = fox_hashf(cellx, cellz, 0, w->seed ^ 0x5bd1f09u);
+  if (r > 0.035f) return p;
+  int cs = 9;
+  float jx = fox_hashf(cellx, cellz, 1, w->seed ^ 0x33u);
+  float jz = fox_hashf(cellx, cellz, 2, w->seed ^ 0x77u);
+  p.x = (float)(cellx * cs) + jx * (float)cs;
+  p.z = (float)(cellz * cs) + jz * (float)cs;
+  if (p.x < 3 || p.z < 3 || p.x > w->spec->sx - 4 || p.z > w->spec->sz - 4) return p;
+  int gy = world_surface_y(w, (int)p.x, (int)p.z);
+  if (gy <= w->water_y) return p;
+  p.y = (float)gy;
+  p.r = 1.4f + fox_hashf(cellx, cellz, 3, w->seed ^ 0x99u) * 1.6f;
+  p.b = (fox_hashf(cellx, cellz, 4, w->seed ^ 0x111u) < 0.5f) ? BLK_COBBLE : BLK_STONE;
+  p.ok = true;
+  return p;
+}
+
+/* -------------------------------------------------------------- generation */
+
+static void chunk_put(Chunk *c, int height, int lx, int y, int lz, Block b, int *top) {
+  if (lx < 0 || lz < 0 || lx >= CHUNK_XZ || lz >= CHUNK_XZ || y < 0 || y >= height) return;
+  c->v[voxel_index(lx, y, lz)] = (uint8_t)b;
+  if (y + 1 > *top) *top = y + 1;
+}
+
+static Block column_block(const World *w, int x, int y, int z, int surf, float rocky) {
+  if (y > surf) {
+    return (y <= w->water_y) ? BLK_WATER : BLK_AIR;
+  }
+  if (y == surf) {
+    if (rocky > 0.5f) return BLK_STONE;
+    if (surf <= w->water_y + 1) return BLK_SAND;
+    return BLK_GRASS;
+  }
+  int depth = surf - y;
+  if (depth <= 2) return (surf <= w->water_y + 1 || rocky > 0.5f) ? BLK_SAND : BLK_DIRT;
+  if (depth <= 4 && rocky > 0.5f) return BLK_COBBLE;
+  if (y <= 5) return BLK_SLATE;
+  if (depth <= 5 && rocky > 0.5f) return BLK_STONE;
+  /* caves: only dug well below the surface so the ground stays walkable */
+  if (y >= 3 && depth >= 3) {
+    float cave = fbm2((float)(x + z * 7) * 0.055f, (float)(x * 3 - z) * 0.055f, 2, w->seed ^ 0xc0ffeeu);
+    float third = noise3((float)x * 0.06f, (float)y * 0.09f, (float)z * 0.06f, w->seed ^ 0x19u);
+    if (cave > 0.66f && third > 0.42f && third < 0.62f) return BLK_AIR;
+  }
+  return BLK_STONE;
+}
+
+bool world_generate_chunk(World *w, int cx, int cz) {
+  Chunk *c = world_chunk(w, cx, cz);
+  if (!c || c->gen) return false;
+  size_t bytes = (size_t)CHUNK_XZ * CHUNK_XZ * (size_t)w->height;
+  c->v = (uint8_t *)calloc(1, bytes);
+  if (!c->v) return false;
+
+  int ox = cx * CHUNK_XZ, oz = cz * CHUNK_XZ;
+  int top = 0;
+  const int pad = 3; /* trees and boulders overhang the chunk border */
+
+  for (int lx = -pad; lx < CHUNK_XZ + pad; ++lx) {
+    int wx = ox + lx;
+    if (wx < 0 || wx >= w->spec->sx) continue;
+    for (int lz = -pad; lz < CHUNK_XZ + pad; ++lz) {
+      int wz = oz + lz;
+      if (wz < 0 || wz >= w->spec->sz) continue;
+      int surf = world_surface_y(w, wx, wz);
+      float rocky = fox_smooth_between(0.74f, 0.86f,
+                                       fbm2((float)wx * 0.05f, (float)wz * 0.05f, 2, w->seed ^ 0x91u));
+      for (int y = 0; y <= fox_maxi(surf, w->water_y); ++y) {
+        Block b = column_block(w, wx, y, wz, surf, rocky);
+        chunk_put(c, w->height, lx, y, lz, b, &top);
+      }
+    }
+  }
+
+  /* features are placed from a fixed grid so the result never depends on the
+   * order chunks happen to be generated in */
+  int cs = tree_cell_size();
+  int c0 = (ox - pad) / cs - 1, c1 = (ox + CHUNK_XZ + pad) / cs + 1;
+  int e0 = (oz - pad) / cs - 1, e1 = (oz + CHUNK_XZ + pad) / cs + 1;
+  for (int tcx = c0; tcx <= c1; ++tcx) {
+    for (int tcz = e0; tcz <= e1; ++tcz) {
+      TreePlan t = tree_plan_at(w, tcx, tcz);
+      if (!t.ok) continue;
+      int lx = t.x - ox, lz = t.z - oz;
+      for (int i = 1; i <= t.trunk; ++i) chunk_put(c, w->height, lx, t.base_y + i, lz, BLK_LOG, &top);
+      int cy = t.base_y + t.trunk + 1;
+      int rad = (t.species == 0) ? 2 : 3;
+      for (int dy = -2; dy <= rad - 1; ++dy) {
+        for (int dx = -rad; dx <= rad; ++dx) {
+          for (int dz = -rad; dz <= rad; ++dz) {
+            float dd = (float)(dx * dx + dz * dz) + (float)(dy * dy) * 1.5f;
+            if (dd > (float)(rad * rad) + 1.5f) continue;
+            if (dx == 0 && dz == 0 && dy < 0) continue; /* trunk column */
+            /* ragged silhouette */
+            if (fox_hashf(t.x + dx, cy + dy, t.z + dz, w->seed ^ 0xbeefu) < 0.17f) continue;
+            if (world_get(w, t.x + dx, cy + dy, t.z + dz) != BLK_AIR) continue;
+            chunk_put(c, w->height, lx + dx, cy + dy, lz + dz, BLK_LEAVES, &top);
+          }
+        }
+      }
+    }
+  }
+
+  int bs = 9;
+  int b0 = (ox - pad) / bs - 1, b1 = (ox + CHUNK_XZ + pad) / bs + 1;
+  int f0 = (oz - pad) / bs - 1, f1 = (oz + CHUNK_XZ + pad) / bs + 1;
+  for (int bcx = b0; bcx <= b1; ++bcx) {
+    for (int bcz = f0; bcz <= f1; ++bcz) {
+      BoulderPlan p = boulder_plan_at(w, bcx, bcz);
+      if (!p.ok) continue;
+      int r = (int)(p.r + 0.5f);
+      for (int dy = -1; dy <= r; ++dy)
+        for (int dx = -r; dx <= r; ++dx)
+          for (int dz = -r; dz <= r; ++dz) {
+            float cx2 = (float)dx, cy2 = (float)dy - 0.2f, cz2 = (float)dz;
+            if (cx2 * cx2 + cy2 * cy2 + cz2 * cz2 > p.r * p.r) continue;
+            int bx = (int)p.x + dx, by = (int)p.y + dy + 1, bz = (int)p.z + dz;
+            if (world_inb(w, bx, by, bz) && world_get(w, bx, by, bz) != BLK_AIR) continue;
+            chunk_put(c, w->height, bx - ox, by, bz - oz, p.b, &top);
+          }
+    }
+  }
+
+  c->top = (int16_t)top;
+  c->gen = 1;
+  c->dirty = 1;
+  w->gen_count++;
+  return true;
+}
+
+bool world_chunk_ready(const World *w, int cx, int cz) {
+  const Chunk *c = world_chunk(w, cx, cz);
+  return c && c->gen;
+}
+
+bool world_neighbours_ready(const World *w, int cx, int cz) {
+  for (int dz = -1; dz <= 1; ++dz)
+    for (int dx = -1; dx <= 1; ++dx) {
+      int nx = cx + dx, nz = cz + dz;
+      if (!chunk_inb(w, nx, nz)) continue;
+      const Chunk *c = &w->chunks[chunk_index(w, nx, nz)];
+      if (!c->gen) return false;
+    }
+  return true;
+}
+
+/* ------------------------------------------------------------ voxel raycast */
+
+static inline bool ray_hit_block(Block b) { return b != BLK_AIR; }
+
+Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit,
+                           vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz) {
+  float len = v3len(dir);
+  if (len < 1e-6f) return BLK_AIR;
+  vec3 d = v3scale(dir, 1.0f / len);
+
+  int ix = (int)floorf(origin.x), iy = (int)floorf(origin.y), iz = (int)floorf(origin.z);
+  int sx = (d.x > 0) ? 1 : ((d.x < 0) ? -1 : 0);
+  int sy = (d.y > 0) ? 1 : ((d.y < 0) ? -1 : 0);
+  int sz = (d.z > 0) ? 1 : ((d.z < 0) ? -1 : 0);
+
+  float tmax_x = (sx > 0) ? ((float)ix + 1.0f - origin.x) : (origin.x - (float)ix);
+  float tmax_y = (sy > 0) ? ((float)iy + 1.0f - origin.y) : (origin.y - (float)iy);
+  float tmax_z = (sz > 0) ? ((float)iz + 1.0f - origin.z) : (origin.z - (float)iz);
+  if (sx == 0) tmax_x = 1e30f;
+  if (sy == 0) tmax_y = 1e30f;
+  if (sz == 0) tmax_z = 1e30f;
+  float tdx = (sx != 0) ? fabsf(1.0f / d.x) : 1e30f;
+  float tdy = (sy != 0) ? fabsf(1.0f / d.y) : 1e30f;
+  float tdz = (sz != 0) ? fabsf(1.0f / d.z) : 1e30f;
+
+  float t = 0.0f;
+  int face = -1;
+  for (int steps = 0; steps < 256; ++steps) {
+    Block b = world_get(w, ix, iy, iz);
+    if (ray_hit_block(b)) {
+      if (hit) {
+        hit->x = origin.x + d.x * t;
+        hit->y = origin.y + d.y * t;
+        hit->z = origin.z + d.z * t;
+      }
+      vec3 n = v3(0, 0, 0);
+      if (face == 0) n.x = (float)-sx;
+      else if (face == 1) n.y = (float)-sy;
+      else if (face == 2) n.z = (float)-sz;
+      if (normal) *normal = n;
+      if (bx) *bx = ix;
+      if (by) *by = iy;
+      if (bz) *bz = iz;
+      if (nx) *nx = (int)(n.x);
+      if (ny) *ny = (int)(n.y);
+      if (nz) *nz = (int)(n.z);
+      return b;
+    }
+    if (tmax_x < tmax_y && tmax_x < tmax_z) {
+      t = tmax_x;
+      ix += sx;
+      tmax_x += tdx;
+      face = 0;
+    } else if (tmax_y < tmax_z) {
+      t = tmax_y;
+      iy += sy;
+      tmax_y += tdy;
+      face = 1;
+    } else {
+      t = tmax_z;
+      iz += sz;
+      tmax_z += tdz;
+      face = 2;
+    }
+    if (t > max_dist) break;
+    if (!world_inb(w, ix, iy, iz)) break;
+  }
+  return BLK_AIR;
+}
+
+bool world_raycast(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit, vec3 *normal,
+                   Block *block) {
+  Block b = world_raycast_target(w, origin, dir, max_dist, hit, normal, NULL, NULL, NULL, NULL, NULL,
+                                 NULL);
+  if (block) *block = b;
+  return b != BLK_AIR;
+}
+
+void world_find_spawn(const World *w, float out[3]) {
+  int cx = w->spec->sx / 2, cz = w->spec->sz / 2;
+  float best_h = (float)w->water_y + 1.0f;
+  int best_x = cx, best_z = cz, best_y = w->water_y + 2;
+  for (int r = 0; r < 40 * 40; ++r) {
+    int i = r % 21 - 10, j = r / 21 - 10;
+    int x = fox_clampi(cx + i * 2, 4, w->spec->sx - 5);
+    int z = fox_clampi(cz + j * 2, 4, w->spec->sz - 5);
+    int y = world_surface_y(w, x, z);
+    if (y > best_h) { best_h = (float)y; best_x = x; best_z = z; best_y = y; }
+  }
+  out[0] = (float)best_x + 0.5f;
+  out[1] = (float)(best_y + 1);
+  out[2] = (float)best_z + 0.5f;
+}

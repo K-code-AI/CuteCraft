@@ -1,0 +1,180 @@
+# Foxcraft — voxel creative builder for R36S (RK3326 / Mali-G31 / GLES 2.0)
+
+Status: planning. Nothing implemented yet.
+
+## 1. Target and hard limits
+
+| Item | Value | Consequence |
+|---|---|---|
+| SoC | RK3326, 4× Cortex-A35 @1.3GHz | Single-threaded sim must fit ~3 ms/frame |
+| GPU | Mali-G31 MP2, OpenGL ES 2.0 only | No instancing, no compute, no MSAA, no UBOs. Fill rate ~2.6 Gpix/s |
+| RAM | 1 GB shared with OS/ES frontend | Budget: < 120 MB process RSS, < 24 MB VBO memory |
+| Panel | 640×480, 4:3 | Design HUD at 640×480, no wide-screen assumptions |
+| OS | EmuELEC 4.7, Linux 5.10 | Read-only system; app runs as a "port", libs from the port chroot |
+
+Performance rule from the project instructions (keep GPU usage low), enforced as:
+- **1 shader program** for the whole game (world + models + HUD differ only by uniforms).
+- **1 texture atlas** for everything (blocks, fox fur, animal coats) + 1 tiny font atlas. Uploaded once at boot, never per frame.
+- **No post-processing, no shadows, no bloom.** Depth-based fog only (2 extra ALU ops in the fragment shader).
+- **≤ 80 draw calls/frame** (visible chunks after frustum + distance culling, then one batched draw for all animals, then HUD).
+- **≤ 150k vertices/frame.**
+- VSync on (swap interval 1) plus a 60 fps soft cap; a runtime 30 fps option for the busiest scenes.
+- Remeshing is throttled: at most 1 chunk mesh rebuilt per frame, so placing a block never hitches.
+
+## 2. Stack decision
+
+**C11, plain SDL2 + EGL + OpenGL ES 2.0. No other dependencies.**
+
+- SDL2 is already present on EmuELEC (all emulators use it) and gives us the framebuffer window, event queue, and gamepad handling for the R36S joysticks.
+- Raw EGL/GLES2 avoids raylib/GLES3 assumptions that break on Mali-G31 blobs.
+- Everything is procedural: textures, font, models, terrain. **Zero asset files** — no loading, no missing assets, tiny install.
+
+## 3. Repository layout
+
+```
+foxcraft/
+  src/
+    main.c         boot, main loop (fixed 60 Hz sim + variable render), frame pacing
+    gl.c/.h        EGL context, shader compile/link, small VBO/buffer helpers
+    mat.c/.h       vec3 / mat4 / frustum planes (header-friendly, no deps)
+    input.c/.h     SDL gamepad mapping, dead zones, edge detection, key fallbacks
+    atlas.c        procedural 256×256 block/creature atlas (RGBA or RGB565)
+    font.c         procedural 5×7 bitmap font atlas, text-to-quad builder
+    world.c/.h     block IDs, chunk storage (lazy uint8 arrays), get/set, dirty flags
+    worldgen.c     noise heightmap, soil/stone layers, trees, rock outcrops
+    mesher.c       exposed-face mesher with per-face AO → interleaved VBO per chunk
+    raycast.c      voxel DDA for the 6 m build reach
+    camera.c       first person + third person follow camera, collision-aware
+    player.c       AABB physics, walk/jump/fly, hotbar state, fox rig pose
+    models.c       box-rig renderer shared by fox + animals (one dynamic VBO, one draw)
+    animals.c      spawn, wander/flee state machine, leg/tail animation, respawn
+    hud.c          crosshair, hotbar, block name, help + pause overlay, fps
+    save.c         world delta + player state, atomic write to SD
+    cfg.h          all tunables (sizes, distances, render scale, button map)
+  docs/
+    CONTROLS.md    gamepad map, in-game help text
+    PORT-R36S.md   building and installing on EmuELEC 4.7
+  Makefile         `make host`, `make device`, `make headless-check`
+```
+
+## 4. Blocks (v1 list)
+
+| ID | Block | Look |
+|---|---|---|
+| 1 | Basic color | Fox-orange solid with subtle grain |
+| 2 | Secondary color | Teal solid |
+| 3 | Tertiary color | Warm violet solid |
+| 4 | Grass | Green top, dirt sides, mixed edge |
+| 5 | Dirt | Brown speckle |
+| 6 | Wood log | Bark sides, growth-ring top/bottom |
+| 7 | Wood plank | Board lines, knot |
+| 8 | Leaves | Alpha-tested leaf cluster (2nd render pass) |
+| 9 | Stone | Cool grey speckle |
+| 10 | Cobblestone | Round stones + mortar lines |
+| 11 | Slate | Dark grey, banded |
+| 12 | Sand | Fine pale grain, beaches around the pond |
+| 13 | Water | Translucent blue, meshed as surfaces only (top faces where air is above) |
+
+All 16 atlas tiles are painted by 20-line C routines with a seeded hash-noise — pixel-art look, NEAREST filtering, no mipmaps (cheapest and correct at this scale). The same 256×256 texture also holds the fox/animal pelts, a white swatch for tinted quads, and the 5×7 font, so **one texture is bound for the whole program**.
+
+## 4b. Confirmed extras (all in v1)
+
+- **Save / load.** Delta format: only voxels the player changed, plus player state, hotbar, seed, time of day, and world preset. Atomic write (temp file + rename) to the port's save directory. Save from the pause menu and on quit.
+- **Day / night cycle.** A slow sun curve (default ~6 min full cycle) driving light level, sky gradient, fog colour, and a sun/moon billboard. Two uniforms and two extra quads — no extra passes.
+- **Water.** Pond and sand shoreline in worldgen, translucent surface pass with depth writes off, gentle uv drift for a current look. Non-solid: you sink slowly and can jump out near the surface; no drowning damage.
+- **Sound.** Synthesized at boot into PCM (no audio files): break thud, place click, footstep, jump, fly hum start/stop, UI blip, animal chirp. Mixed in the SDL2 callback from a small pool of 8 one-shots; silently disabled if the device has no audio path.
+- **Block-break particles.** Up to 96 tiny tinted cubes from the broken block's palette, gravity + one-tick terrain response, drawn in the same batched call as the creatures.
+
+
+## 5. World
+
+- Fixed size, not infinite — but **all three sizes are selectable at world creation** (title screen or `--world small|medium|large`), chosen once per save and stored in the save header:
+
+| Preset | Dimensions | Chunks | Raw storage | View radius |
+|---|---|---|---|---|
+| Small | 96 × 96 × 48 | 36 | 0.44 MB | 72 m |
+| Medium (default) | 128 × 128 × 64 | 64 | 1 MB | 96 m |
+| Large | 192 × 192 × 64 | 144 | 2.3 MB | 80 m |
+
+  Everything (chunk grid, mesh extents, water level, spawn search) is derived from runtime dimensions, never hard-coded.
+
+- Chosen default for the device: Medium, because it is the balance point between build area and mesh memory.
+- Chunk = mesh = draw call. Mesh data: 12 bytes/vertex (`3×i16` chunk-local position, `2×i16` atlas UV, packed `u8` AO + face shade), `u16` indices.
+- Culling: per-chunk sphere-vs-frustum, plus distance cull at the view radius, plus per-face back-face culling. Fog covers the pop.
+- Worldgen (seeded, ~40 ms at boot): smooth value-noise hills, grass top, 3 dirt, then stone, slate pockets, cobble/stone boulder clusters on slopes, scattered trees (log trunk + leaf canopy), a pond with sand edge if water is in scope.
+- Walls at world border are solid to bedrock so you cannot fall out; falling out of the world is impossible by design.
+
+## 6. Player: a fox
+
+- Rig of ~10 oriented boxes (body, chest, head, snout, 2 ears, tail in 2 segments, 4 legs) drawn by the shared box-rig renderer — same shader, same atlas, tinted per part.
+- Poses: idle breathing, walk/run with diagonal leg gait + tail sway, jump/fly streak, land squash. All sinusoidal, no keyframes.
+- Physics: swept AABB vs voxels, 0.6 × 1.6 m, gravity, step-up 0.55 m, coyote time, no drowning, no damage (creative).
+- Creative mechanics: fly toggle with up/down and smooth vertical speed, walk/run, 6 m reach, break + place with face-aware placement, block highlight wireframe, 12-slot hotbar.
+- **1st person**: no body drawn, tiny bob on the view, FOV 70°.
+- **3rd person**: orbit camera 3.2 m behind and 1.4 m above, shoulder-offset, camera pulls in when it collides with terrain, head tracking. Toggle is instant with a 200 ms ease.
+
+## 7. Animals
+
+- 4 species, all box-rigs, no extra textures: rabbit, chicken, deer, and a wild fox (so the world is not empty of your own kind).
+- Up to 10 alive at once, spawned on grass chunks away from the player; despawn below the view radius and respawn ahead so the world feels populated without cost.
+- AI per animal, no pathfinding: idle → wander → graze/peck → alert → flee from the player inside 6 m. Edge detection so they do not walk off cliffs, simple turn-to-face, legs animate off the same routine as the player.
+- Animals cannot be hurt in v1 (creative, peaceful) — they scatter instead.
+
+## 8. Controls (R36S, remappable table in `cfg.h`)
+
+| Input | Action |
+|---|---|
+| Left stick | Move |
+| Right stick | Look |
+| D-pad ←/→ (↑/↓ too) | Cycle hotbar block |
+| X | Break block |
+| Y | Place block |
+| A | Jump, hold to rise when flying |
+| B | Descend when flying / slow walk |
+| L1 | Break (alt) |
+| R1 | Place (alt) |
+| L2 | Toggle fly |
+| R2 | Toggle 1st / 3rd person |
+| SELECT | Pause + save |
+| START | Help overlay |
+| Keyboard/mouse | Same actions, for host development |
+
+## 9. Rendering loop and budget
+
+- Fixed 60 Hz simulation, render every frame, `eglSwapBuffers` with interval 1.
+- Pass 1: opaque chunk meshes. Pass 2: alpha-tested leaves + animals. Pass 3: HUD quads at 640×480 in an ortho projection.
+- HUD redraws its vertex buffer only when the hotbar text changes, not every frame.
+- `render_scale` option: 1.0 native, or 0.5 rendering into an FBO upscaled by a fullscreen quad — a one-flag escape hatch if the device struggles.
+
+## 10. How it gets verified here (no device on this machine)
+
+1. **Host build** with SDL2 + Mesa EGL, running headless (`EGL_PLATFORM=surfaceless`, software rasterizer) — this is slow but produces real frames, so screenshots prove the atlas, worldgen, meshing, HUD, and cameras.
+2. Deterministic seed + scripted actions (move, break, place, camera toggle) driven from a test harness → screenshot diff at each milestone.
+3. `-fsanitize=address,undefined` clean run; long-run memory growth check to protect the 1 GB budget.
+4. **Device build** with an `aarch64-linux-gnu` cross toolchain, compiled against stub EGL/GLES2 headers and linked at runtime to the Mali blob. This compiles and links cleanly here; on-device frame rate can only be measured by you.
+
+## 11. Milestones
+
+- **M0 Skeleton** — window, EGL/GLES2 context, one triangle, gamepad enumeration, 60 Hz loop, Makefile. Verified by a headless screenshot.
+- **M1 Renderer core** — shader + atlas generation + camera math + one chunk mesh + fog.
+- **M2 World** — storage, worldgen, chunk meshing, culling, DDA raycast, break/place, highlight.
+- **M3 Player** — fox rig, AABB physics, fly, 1st/3rd person toggle.
+- **M4 Animals** — 4 species, spawn/despawn, wander/flee, animation.
+- **M5 UI + persistence** — crosshair, hotbar, help/pause, fps, save/load.
+- **M6 Port** — cross-compile, EmuELEC launcher + install docs, perf presets (view distance, render scale).
+
+## 12. Decisions taken
+
+1. **Deployment:** cross-compiled `aarch64` binary plus an EmuELEC port package — launcher script, save directory, install notes. The device is not attached to this machine, so on-device frame rate is the one number only you can confirm.
+2. **World size:** all three presets exist and are chosen at world creation (see §5), recorded in the save header.
+3. **Extras:** save/load, day/night, water with pond and beaches, synthesized sound effects, and break particles — all in v1 (§4b).
+4. **Visual default:** native 640×480 with baked per-vertex ambient occlusion and exponential fog; half-res upscale stays available as a one-flag fallback.
+
+## 13. Device build reality
+
+EmuELEC 4.7 ships no compiler and a read-only system image, so the port is produced here:
+
+- `tools/build-sdl2-device.sh` downloads SDL2 and builds it **statically for `aarch64-linux-gnu`** with only what we use (KMSDRM/X11 video paths, OpenGL ES, joystick, audio), so the shipped binary pulls in no extra runtime libraries beyond the system graphics stack.
+- The Mali blob's `libEGL` / `libGLESv2` are not on this machine, so the device link is done against generated **stub libraries** exposing exactly the entry points we call; at run time the loader binds to the real Mali driver on the console.
+- Video driver is chosen by environment (`SDL_VIDEODRIVER=kmsdrm|x11|fbcon`) in the launcher, with auto-detection, because EmuELEC frontends differ by image build.
+- `tools/install-port.sh` copies the binary, launcher, and a save folder to the SD card's `roms/ports/foxcraft/` layout.
