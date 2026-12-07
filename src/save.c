@@ -317,6 +317,10 @@ void save_apply(Game *g, const SaveGame *s) {
     g->player.vel = v3(0.0f, 0.0f, 0.0f);
   }
   g->player.yaw = s->yaw;
+  /* The model carries its own heading, which normally trails the camera. On a load
+   * there is no trailing to do: it starts out looking the way the eye does, instead
+   * of at whatever direction the game booted into until the player takes a step. */
+  g->player.body_yaw = s->yaw;
   g->player.pitch = fox_clampf(s->pitch, -1.55f, 1.55f);
   g->player.flying = s->flying;
   for (int i = 0; i < HOTBAR_SLOTS; ++i) {
