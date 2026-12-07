@@ -54,8 +54,8 @@ struggles, drop `render_scale` to 50 for a half-res upscale before touching anyt
 
 The game only uses ES 2.0 and SDL2 calls that exist on EmuELEC 4.7, and there is no
 on-device compiler, so it is cross-compiled for `aarch64-linux-gnu` and installed as a
-Ports entry. That packaging is still in progress; the guide will live here in
-`docs/PORT-R36S.md` once the build and install scripts land.
+Ports entry: `make device`, then `sh tools/install-port.sh /mnt/sdcard`. Details, the
+tuning order and troubleshooting are in [docs/PORT-R36S.md](docs/PORT-R36S.md).
 
 ## Layout
 

@@ -157,13 +157,13 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 
 ## 11. Milestones
 
-- **M0 Skeleton** — window, EGL/GLES2 context, one triangle, gamepad enumeration, 60 Hz loop, Makefile. Verified by a headless screenshot.
-- **M1 Renderer core** — shader + atlas generation + camera math + one chunk mesh + fog.
-- **M2 World** — storage, worldgen, chunk meshing, culling, DDA raycast, break/place, highlight.
-- **M3 Player** — fox rig, AABB physics, fly, 1st/3rd person toggle.
-- **M4 Animals** — 4 species, spawn/despawn, wander/flee, animation.
-- **M5 UI + persistence** — crosshair, hotbar, help/pause, fps, save/load.
-- **M6 Port** — cross-compile, EmuELEC launcher + install docs, perf presets (view distance, render scale).
+- **M0 Skeleton** — done. Window, EGL/GLES2 context, gamepad enumeration, 60 Hz loop, Makefile.
+- **M1 Renderer core** — done. One shader, procedural atlas and font, chunk meshing with baked AO, fog, verified by headless screenshots.
+- **M2 World** — done. Storage, worldgen, meshing, frustum and distance culling, DDA raycast, break and place, highlight, streaming across all three presets.
+- **M3 Player** — done. Fox rig, AABB physics, creative flight, 1st/3rd person toggle.
+- **M4 Animals** — done. Four species from the shared box rigs, rate-limited spawn and despawn, wander/graze/flee, interpolated animation, one draw call for the whole herd.
+- **M5 UI + persistence** — in progress. Crosshair, hotbar, block labels and fps are in; title, pause, help, save/load, particles and sound effects are not.
+- **M6 Port** — scripts and docs are in (`make device`, `tools/install-port.sh`), measured on no hardware yet.
 
 ## 12. Decisions taken
 
@@ -176,7 +176,9 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 
 EmuELEC 4.7 ships no compiler and a read-only system image, so the port is produced here:
 
-- `tools/build-sdl2-device.sh` downloads SDL2 and builds it **statically for `aarch64-linux-gnu`** with only what we use (KMSDRM/X11 video paths, OpenGL ES, joystick, audio), so the shipped binary pulls in no extra runtime libraries beyond the system graphics stack.
+- EmuELEC already ships the SDL2 its emulators use, so the game links against that rather than bundling its own — which means the source must stay inside the SDL 2.0.9 API surface, since the headers used are the desktop's but the library is the console's.
 - The Mali blob's `libEGL` / `libGLESv2` are not on this machine, so the device link is done against generated **stub libraries** exposing exactly the entry points we call; at run time the loader binds to the real Mali driver on the console.
 - Video driver is chosen by environment (`SDL_VIDEODRIVER=kmsdrm|x11|fbcon`) in the launcher, with auto-detection, because EmuELEC frontends differ by image build.
-- `tools/install-port.sh` copies the binary, launcher, and a save folder to the SD card's `roms/ports/foxcraft/` layout.
+- `tools/build-device.sh` compiles for `aarch64-linux-gnu`, generates the stubs from the symbols the objects actually reference, and assembles the `roms/ports/foxcraft/` folder; `tools/install-port.sh` copies it to a mounted SD card or pushes it over ssh. The stubs are link-time only and are never shipped.
+
+What that leaves unproven is hardware itself: the stub SONAMEs, `SDL_VIDEODRIVER` and the gamepad mapping are EmuELEC conventions rather than measurements, so the first boot is a checklist, not a formality — see `docs/PORT-R36S.md`.
