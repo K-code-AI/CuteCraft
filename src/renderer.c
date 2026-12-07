@@ -474,8 +474,7 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
     glDrawElements(GL_TRIANGLES, g->n_solid, GL_UNSIGNED_INT, 0);
     draws++;
   }
-  if (fox_log_verbose())
-  
+  if (fox_log_verbose()) fox_log("opaque: %d draws so far", draws);
 
   /* --- water: blended, no depth writes, internal faces already culled --- */
   if (true) {
