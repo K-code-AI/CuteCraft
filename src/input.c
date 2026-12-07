@@ -20,6 +20,7 @@ static int g_raw_axes, g_raw_buttons, g_raw_hats;
 
 static bool g_capture = false;
 static float g_dt = 1.0f / 60.0f;
+static float g_pad_retry = 2.0f;
 
 /* Intent is rebuilt from scratch every frame, so "was it already down" cannot be
  * read off it. It has to be remembered here: asking the fresh Intent was what made
@@ -78,29 +79,57 @@ static bool open_raw(int index) {
   return true;
 }
 
-static void open_first_pad(void) {
+static void pad_census(void) {
+  int n = SDL_NumJoysticks();
+  if (n < 0) {
+    fox_log("gamepad: SDL cannot count joysticks: %s", SDL_GetError());
+    return;
+  }
+  fox_log("gamepad: %d joystick%s", n, n == 1 ? "" : "s");
+  for (int i = 0; i < n; ++i) {
+    const char *name = SDL_JoystickNameForIndex(i);
+    fox_log("  [%d] %s %04x:%04x %s", i, name ? name : "(unnamed)",
+            SDL_JoystickGetDeviceVendor(i), SDL_JoystickGetDeviceProduct(i),
+            SDL_IsGameController(i) ? "mapped" : "unmapped");
+  }
+}
+
+static void open_first_pad(bool first) {
   if (g_pad || g_raw) return;
   int n = SDL_NumJoysticks();
+  if (n < 0) return; /* the census already said why */
   /* Mapped first: a database entry knows which stick is which. The handheld reports
      a play_joystick with no vendor id, so the raw path below is the usual one there. */
   for (int i = 0; i < n; ++i) {
     if (!SDL_IsGameController(i)) continue;
     g_pad = SDL_GameControllerOpen(i);
     if (g_pad) {
-      fox_log("gamepad: %s (mapped)", SDL_GameControllerName(g_pad));
+      fox_log("gamepad: using %s (mapped)", SDL_GameControllerName(g_pad));
       return;
     }
+    fox_log("gamepad: %s is mapped but would not open: %s",
+            SDL_JoystickNameForIndex(i) ? SDL_JoystickNameForIndex(i) : "?", SDL_GetError());
   }
   for (int i = 0; i < n; ++i) {
     if (SDL_IsGameController(i)) continue; /* already tried above */
     if (open_raw(i)) return;
+    fox_log("gamepad: %s would not open: %s",
+            SDL_JoystickNameForIndex(i) ? SDL_JoystickNameForIndex(i) : "?", SDL_GetError());
   }
-  if (n == 0) fox_log("gamepad: none found, using keyboard");
+  if (n == 0 && first) fox_log("gamepad: none found, using keyboard");
 }
 
 void input_init(void) {
+  /* SDL will not so much as count a joystick until the subsystem is up, and it
+   * returns zero rather than an error, which reads exactly like "no pad plugged
+   * in". Video is initialized before this; audio already adds itself the same way. */
+  if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) {
+    fox_log("gamepad: joystick subsystem unavailable: %s", SDL_GetError());
+    return;
+  }
   load_controller_db();
-  open_first_pad();
+  pad_census();
+  open_first_pad(true);
 }
 
 void input_shutdown(void) { close_pad(); }
@@ -180,6 +209,16 @@ bool input_pump(Intent *in) {
   in->hotbar_pick = -1;
   in->dt = g_dt;
   in->mouse_captured = g_capture;
+  /* A wireless pad answers whenever it feels like it and the add event is easy to
+   * miss while a menu owns the loop, so look again every couple of seconds until
+   * one is there. Quietly, because nothing happening is the normal case. */
+  if (!input_has_controller()) {
+    g_pad_retry -= g_dt;
+    if (g_pad_retry <= 0.0f) {
+      g_pad_retry = 2.0f;
+      open_first_pad(false);
+    }
+  }
   SDL_Event e;
   while (SDL_PollEvent(&e)) {
     switch (e.type) {
@@ -192,7 +231,8 @@ bool input_pump(Intent *in) {
         /* A pad hot-plugged after boot: whatever is unmapped today may be the one
          * the player just plugged in, so look again from the top. */
         close_pad();
-        open_first_pad();
+        open_first_pad(true);
+        pad_census();
         break;
       case SDL_CONTROLLERDEVICEREMOVED:
       case SDL_JOYDEVICEREMOVED: {
@@ -201,7 +241,7 @@ bool input_pump(Intent *in) {
         SDL_Joystick *now = g_pad ? SDL_GameControllerGetJoystick(g_pad) : g_raw;
         if (now && SDL_JoystickInstanceID(now) == id) {
           close_pad();
-          open_first_pad();
+          open_first_pad(true);
         }
         break;
       }
