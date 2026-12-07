@@ -16,7 +16,7 @@ set -eu
 NAME=foxcraft
 CC=${CROSS_CC:-aarch64-linux-gnu-gcc}
 BUILD=${BUILD:-build/device}
-STUBS=${STUBS:-device/stubs}
+STUBS=${STUBS:-$BUILD/stubs}
 PORT="$BUILD/ports/$NAME"
 # The Khronos and SDL headers are architecture neutral, so the host copies are reused.
 # -idirafter keeps them behind the cross sysroot so they cannot shadow libc headers.
