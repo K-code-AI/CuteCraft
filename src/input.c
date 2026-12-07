@@ -183,6 +183,13 @@ bool input_pump(Intent *in) {
     }
   }
 
+  /* Keyboard movement. The pad feeds an analog stick, keys feed the same axes at full
+     deflection so walking feels identical apart from having no gradient. */
+  if (key_down('w') || key_down(SDLK_UP)) mz += 1.0f;
+  if (key_down('s') || key_down(SDLK_DOWN)) mz -= 1.0f;
+  if (key_down('d') || key_down(SDLK_RIGHT)) mx += 1.0f;
+  if (key_down('a') || key_down(SDLK_LEFT)) mx -= 1.0f;
+
   if (g_capture) {
     int mdx = 0, mdy = 0;
     SDL_GetRelativeMouseState(&mdx, &mdy);

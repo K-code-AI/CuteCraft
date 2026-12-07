@@ -1,0 +1,67 @@
+# Foxcraft
+
+A small creative block-building game for the R36S handheld (RK3326, Mali-G31, 1 GB RAM,
+OpenGL ES 2.0). Dig and place blocks, fly, walk around as a fox, and watch the animals
+graze on the hills. No infinite terrain and no multiplayer — a world you can actually
+finish exploring on a device with a D-pad.
+
+Everything is procedural: the block textures, the font, the fox, the animals and the
+terrain all come from C code, so the install has **zero asset files**.
+
+## Build and run (desktop)
+
+Needs a C11 compiler, SDL2 dev headers and an EGL/GLES2 driver (any Linux desktop has
+them; the game uses only ES 2.0 features).
+
+```sh
+make -j8                 # -> build/foxcraft
+./build/foxcraft         # windowed 640x480, keyboard + mouse
+make check               # headless 3-frame smoke test on the CPU rasteriser
+```
+
+Useful switches: `--world small|medium|large`, `--seed 1234`, `--fullscreen`,
+`--headless --frames N --screenshot out.ppm`, `--make-config` to write a starting
+`foxcraft.cfg`, `--help` for the rest.
+
+## Worlds
+
+Size is chosen when a world is created and the whole game reads it from the world spec —
+nothing is hard-coded.
+
+| Preset | Size | Chunks | Feel |
+| --- | --- | --- | --- |
+| small | 96 × 48 × 96 | 36 | a few minutes to walk edge to edge |
+| medium | 128 × 64 × 128 | 64 | the default |
+| large | 192 × 64 × 192 | 144 | the biggest the device is expected to hold |
+
+Terrain is generated in 16×N×16 chunks, one mesh and one draw call each, streamed in as
+you approach and dropped as you leave. Blocks you change are re-meshed on the spot, at
+most one chunk per frame.
+
+## Controls
+
+See [docs/CONTROLS.md](docs/CONTROLS.md) for the full table — keyboard and the R36S pad
+share the same actions, and both are rebindable in `foxcraft.cfg`.
+
+## Performance notes
+
+The budget is fixed and deliberately small: one shader program, two textures, ~80 draw
+calls and ~150k vertices a frame, distance fog instead of a draw-distance wall, and
+vertex ambient occlusion baked into the mesh rather than computed per pixel. If a device
+struggles, drop `render_scale` to 50 for a half-res upscale before touching anything else.
+
+## Device port
+
+The game only uses ES 2.0 and SDL2 calls that exist on EmuELEC 4.7, and there is no
+on-device compiler, so it is cross-compiled for `aarch64-linux-gnu` and installed as a
+Ports entry. That packaging is still in progress; the guide will live here in
+`docs/PORT-R36S.md` once the build and install scripts land.
+
+## Layout
+
+```
+src/        C11 sources: world gen and meshing, renderer, player and rigs, HUD, input
+tools/      headless screenshot helpers, device build and install scripts
+docs/       controls and the R36S port guide
+PLAN.md     the design document, including why the constraints are what they are
+```

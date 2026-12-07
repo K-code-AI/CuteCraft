@@ -75,7 +75,9 @@ foxcraft/
 | 12 | Sand | Fine pale grain, beaches around the pond |
 | 13 | Water | Translucent blue, meshed as surfaces only (top faces where air is above) |
 
-All 16 atlas tiles are painted by 20-line C routines with a seeded hash-noise — pixel-art look, NEAREST filtering, no mipmaps (cheapest and correct at this scale). The same 256×256 texture also holds the fox/animal pelts, a white swatch for tinted quads, and the 5×7 font, so **one texture is bound for the whole program**.
+Tiles are painted by 20-line C routines with a seeded hash-noise — pixel-art look, no mipmaps (cheapest and correct at this scale). They live in an 8×8 grid of 32px slots inside one 256×256 RGBA atlas: the block faces above, the three solid-colour blocks, the fox and animal pelts, sky gradients, sun, moon, stars and grit. Text draws from a second, separate 128×64 RGBA texture holding the 5×7 font as white pixels with alpha coverage.
+
+So **two textures and one shader program** serve the whole frame. Terrain sampling uses NEAREST; the sky pass briefly switches the same atlas to LINEAR so its 32px gradient ramps smoothly instead of banding, then switches back before the chunks draw.
 
 ## 4b. Confirmed extras (all in v1)
 

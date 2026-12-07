@@ -1,0 +1,64 @@
+# Controls
+
+Every action exists on both input devices. The pad is what the R36S actually has; the
+keyboard is for building and testing on a desktop.
+
+## Actions
+
+| Action | Keyboard | Mouse | R36S pad |
+| --- | --- | --- | --- |
+| Walk forward / back | `W` `S` or `↑` `↓` | — | Left stick |
+| Strafe | `A` `D` or `←` `→` | — | Left stick |
+| Jump, or rise while flying | `Space` | — | `A` |
+| Sneak, or sink while flying | `Left Shift` | — | `B` |
+| Break block | `E` | Left click | `X` or `R1` |
+| Place block | `Q` | Right click | `Y` or `L1` |
+| Toggle creative flight | `F` | — | `Select` |
+| Switch 1st / 3rd person | `C` | — | Right stick click |
+| Previous / next block | `Z` `V` | Wheel | D-pad left / right |
+| Pick hotbar slot | `1`–`9`, `0`, `-`, `=` | — | — |
+| Menu, save and quit | `Esc` | — | `Start` |
+| Help overlay | `H` | — | Left stick click |
+| Grab or release the mouse | `Tab` | Left click grabs | — |
+| Quit immediately | `X` | — | — |
+
+Looking around is the right stick on the pad and the mouse on desktop. D-pad left and
+right are the hotbar by default; set `dpad_look = true` in the config to use the D-pad
+for looking instead, which some players prefer on a small screen.
+
+## Rebinding
+
+Run `foxcraft --make-config` to write a starting `foxcraft.cfg`, then edit it. Actions
+take a key name or character and up to two pad buttons:
+
+```ini
+action_break = e, x
+action_place = q, l1
+look_sens_x = 2.6
+deadzone_move = 0.22
+```
+
+Pad buttons are named `a b x y select start l3 r3 l1 r1 dpad_up dpad_down dpad_left
+dpad_right none`.
+
+## Other settings
+
+| Key | Meaning |
+| --- | --- |
+| `look_sens_x`, `look_sens_y` | Look speed at full stick deflection |
+| `deadzone_move`, `deadzone_look` | Stick deadzones, 0–1 |
+| `invert_x`, `invert_y` | Invert an look axis |
+| `swap_sticks` | Swap movement and look sticks |
+| `dpad_look` | Use the D-pad to look instead of changing blocks |
+| `fov` | Field of view in degrees |
+| `third_dist`, `third_height` | Where the third-person camera sits behind the fox |
+| `world` | `small`, `medium` or `large` |
+| `seed` | Terrain seed |
+| `fps_cap` | 0 leaves it uncapped; the device default is 60 |
+| `render_scale` | 100 is native 640×480, 50 renders half-res and upscales |
+| `view_distance` | Chunk draw distance override |
+| `day_night`, `day_length` | Cycle on/off and how long a full day lasts in seconds |
+| `sound`, `volume` | Procedural sound effects on/off and level |
+
+Unknown keys are ignored and a bad value falls back to the default, so an edited config
+can never stop the game from starting.
