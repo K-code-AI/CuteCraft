@@ -66,12 +66,14 @@ void player_update_target_view(Player *p, const World *w, vec3 origin, vec3 dir,
   Block b = world_raycast_target(w, origin, dir, reach, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz);
   p->has_target = (b != BLK_AIR);
   p->target = b;
-  p->tx = bx;
-  p->ty = by;
-  p->tz = bz;
-  p->nx = nx;
-  p->ny = ny;
-  p->nz = nz;
+  /* On a miss the ray writes nothing, so clear the fields rather than leaving
+   * whatever was on the stack: the aim line in the log read as a real voxel. */
+  p->tx = p->has_target ? bx : 0;
+  p->ty = p->has_target ? by : 0;
+  p->tz = p->has_target ? bz : 0;
+  p->nx = p->has_target ? nx : 0;
+  p->ny = p->has_target ? ny : 0;
+  p->nz = p->has_target ? nz : 0;
 }
 
 void player_update_target(Player *p, const World *w) {

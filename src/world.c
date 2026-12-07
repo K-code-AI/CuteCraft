@@ -590,19 +590,29 @@ Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist
   vec3 d = v3scale(dir, 1.0f / len);
 
   int ix = (int)floorf(origin.x), iy = (int)floorf(origin.y), iz = (int)floorf(origin.z);
-  int sx = (d.x > 0) ? 1 : ((d.x < 0) ? -1 : 0);
-  int sy = (d.y > 0) ? 1 : ((d.y < 0) ? -1 : 0);
-  int sz = (d.z > 0) ? 1 : ((d.z < 0) ? -1 : 0);
+  /* A delta this small cannot carry the ray across a whole face inside the reach,
+     so the axis counts as flat. Read as a direction it makes the first step land
+     on the voxel boundary the eye is already standing on and hop a block to the
+     side, which is how a near-vertical look marked the neighbour column. */
+  const float flat = 1e-6f;
+  int sx = (d.x > flat) ? 1 : ((d.x < -flat) ? -1 : 0);
+  int sy = (d.y > flat) ? 1 : ((d.y < -flat) ? -1 : 0);
+  int sz = (d.z > flat) ? 1 : ((d.z < -flat) ? -1 : 0);
 
-  float tmax_x = (sx > 0) ? ((float)ix + 1.0f - origin.x) : (origin.x - (float)ix);
-  float tmax_y = (sy > 0) ? ((float)iy + 1.0f - origin.y) : (origin.y - (float)iy);
-  float tmax_z = (sz > 0) ? ((float)iz + 1.0f - origin.z) : (origin.z - (float)iz);
-  if (sx == 0) tmax_x = 1e30f;
-  if (sy == 0) tmax_y = 1e30f;
-  if (sz == 0) tmax_z = 1e30f;
+  /* How far along the ray, not along one axis, the first wall sits. These have
+     to be divided by the axis delta exactly like the steps below; they used to
+     be left as plain world distances, so a ray pointing almost straight down
+     took its sideways step after half a block of fall and marked the neighbour
+     in front of you instead of the block under the crosshair. */
   float tdx = (sx != 0) ? fabsf(1.0f / d.x) : 1e30f;
   float tdy = (sy != 0) ? fabsf(1.0f / d.y) : 1e30f;
   float tdz = (sz != 0) ? fabsf(1.0f / d.z) : 1e30f;
+  float tmax_x = (sx == 0) ? 1e30f
+                           : (sx > 0 ? (float)ix + 1.0f - origin.x : origin.x - (float)ix) * tdx;
+  float tmax_y = (sy == 0) ? 1e30f
+                           : (sy > 0 ? (float)iy + 1.0f - origin.y : origin.y - (float)iy) * tdy;
+  float tmax_z = (sz == 0) ? 1e30f
+                           : (sz > 0 ? (float)iz + 1.0f - origin.z : origin.z - (float)iz) * tdz;
 
   float t = 0.0f;
   int face = -1;
