@@ -4,8 +4,10 @@
 
 #include "animals.h"
 #include "hud.h"
+#include "particles.h"
 #include "player.h"
 #include "renderer.h"
+#include "sound.h"
 #include "world.h"
 
 typedef enum { FOX_LOAD = 0, FOX_TITLE, FOX_NEWWORLD, FOX_PLAY, FOX_PAUSE } GameState;
@@ -38,6 +40,12 @@ typedef struct {
   Hud hud;
   Player player;
   Herd herd;
+  Particles fx; /* block chips and footstep dust, drawn in the creatures' batch */
+  Sound snd;    /* procedural effects; inert when the device has no audio */
+  bool was_ground;  /* edge detector for the landing thud */
+  float fall_speed; /* downward speed at the moment before a landing */
+  float step_phase; /* last walk_phase, so footfalls can be counted */
+  float step_acc;
   Sky sky;
   GameState state;
   Menu menu;
@@ -70,5 +78,9 @@ bool game_enter_world(Game *g);
 /* One simulation step plus a frame. dt is clamped by the caller. */
 void game_frame(Game *g, const Intent *in, float dt);
 void game_draw(Game *g);
+/* Break whatever the crosshair is on, through the ordinary interaction path.
+ * Only --test-fx uses it: it exists so the debris can be screenshotted headless
+ * instead of adding a second, pretend implementation of a block break. */
+void game_script_break(Game *g);
 
 #endif /* FOX_GAME_H */

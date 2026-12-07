@@ -243,6 +243,54 @@ static bool place_intersects_player(const Player *p, int bx, int by, int bz) {
          (z0 < pz1 && z0 + 1.0f > pz0);
 }
 
+/* The raycast hands back a face normal; the effect code wants the atlas face
+ * index so a chip is cut from the side that was actually struck. */
+static int face_from_normal(int nx, int ny, int nz) {
+  if (ny > 0) return FACE_YP;
+  if (ny < 0) return FACE_YM;
+  if (nx > 0) return FACE_XP;
+  if (nx < 0) return FACE_XM;
+  if (nz > 0) return FACE_ZP;
+  return FACE_ZM;
+}
+
+static Block block_under(const Game *g) {
+  const Player *p = &g->player;
+  return world_get(&g->world, (int)floorf(p->pos.x), (int)floorf(p->pos.y - 0.1f),
+                   (int)floorf(p->pos.z));
+}
+
+/* Footfalls and the landing thud, both derived from the walk cycle rather than
+ * a timer, so a rabbit-hopping player and a sneaking one sound different. */
+static void body_sounds(Game *g, float dt) {
+  Player *p = &g->player;
+
+  if (!p->on_ground && p->vel.y < 0.0f) g->fall_speed = -p->vel.y;
+
+  if (p->on_ground && !g->was_ground) {
+    float v = g->fall_speed;
+    if (v > 2.0f) {
+      sound_play(&g->snd, v > 8.0f ? SFX_LAND : SFX_STEP);
+      int n = v > 8.0f ? 6 : 3;
+      particles_dust(&g->fx, p->pos, block_under(g), n);
+    }
+    g->fall_speed = 0.0f;
+  } else if (p->on_ground && g->was_ground) {
+    float d = p->walk_phase - g->step_phase;
+    if (d < 0.0f) d += 1000.0f; /* the animation counter wraps on purpose */
+    g->step_acc += d;
+    while (g->step_acc >= 0.5f) {
+      g->step_acc -= 0.5f;
+      sound_play(&g->snd, SFX_STEP);
+      if (p->speed01 > 0.35f) particles_dust(&g->fx, p->pos, block_under(g), 2);
+    }
+  }
+  if (!p->on_ground) g->step_acc = 0.0f;
+  g->step_phase = p->walk_phase;
+  g->was_ground = p->on_ground;
+  (void)dt;
+}
+
 static void interact(Game *g, const Intent *in) {
   World *w = &g->world;
   Player *p = &g->player;
@@ -256,6 +304,9 @@ static void interact(Game *g, const Intent *in) {
       Block b = p->target;
       world_set(w, p->tx, p->ty, p->tz, BLK_AIR);
       player_hotbar_give(p, b);
+      particles_break(&g->fx, v3((float)p->tx, (float)p->ty, (float)p->tz),
+                      face_from_normal(p->nx, p->ny, p->nz), b, 12);
+      sound_play(&g->snd, SFX_BREAK);
       p->act_cooldown = 0.22f;
       player_update_target(p, w);
     }
@@ -267,6 +318,7 @@ static void interact(Game *g, const Intent *in) {
       bool solid = k_blocks[put].solid;
       if ((cur == BLK_AIR || cur == BLK_WATER) && !(solid && place_intersects_player(p, bx, by, bz))) {
         world_set(w, bx, by, bz, put);
+        sound_play(&g->snd, SFX_PLACE);
         p->act_cooldown = 0.22f;
         player_update_target(p, w);
       }
@@ -288,6 +340,13 @@ bool game_init(Game *g, WorldPreset preset, uint32_t seed) {
     return false;
   }
   if (fox_log_verbose()) fox_log("load: world_init %.0f ms", (fox_now() - t0) * 1000.0);
+
+  /* Effects come up before anything can fail: sound_init leaves the struct
+     inert when there is no output, and the game plays silently. */
+  particles_init(&g->fx, seed);
+  if (!sound_init(&g->snd, 22050, (float)cfg.volume_pct / 100.0f))
+    fox_log("sound: unavailable, continuing without it");
+  else if (!cfg.sound) sound_set_enabled(&g->snd, 0);
   double t1 = fox_now();
   atlas_build(&g->tex_atlas, &g->tex_font);
   renderer_set_atlas(&g->rend, g->tex_atlas, g->tex_font);
@@ -329,6 +388,7 @@ bool game_enter_world(Game *g) {
 }
 
 void game_free(Game *g) {
+  sound_shutdown(&g->snd);
   hud_free(&g->hud);
   if (g->tex_font) glDeleteTextures(1, &g->tex_font);
   if (g->tex_atlas) glDeleteTextures(1, &g->tex_atlas);
@@ -339,9 +399,16 @@ void game_free(Game *g) {
 /* The NEW WORLD screen: preset on one row, seed on the next. Left/right adjust
  * the highlighted row; the seed is a number you step by one, or type nothing -
  * random when it starts at 0 and the player did not pass --seed. */
+/* Every cursor move goes through here so the click is identical on pad and
+ * keyboard; the sound is the only feedback a small screen can offer. */
+static void menu_step(Game *g, int dir) {
+  menu_move(&g->menu, dir);
+  sound_play(&g->snd, SFX_MENU);
+}
+
 static void newworld_adjust(Game *g, int dir_x, bool vertical) {
   if (vertical) {
-    menu_move(&g->menu, dir_x);
+    menu_step(g, dir_x);
     return;
   }
   if (g->menu.sel == 0) {
@@ -386,9 +453,12 @@ static bool menu_frame(Game *g, const Intent *in) {
 
   switch (g->state) {
     case FOX_TITLE:
-      if (in->nav_up) menu_move(&g->menu, -1);
-      if (in->nav_down) menu_move(&g->menu, +1);
-      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) title_activate(g);
+      if (in->nav_up) menu_step(g, -1);
+      if (in->nav_down) menu_step(g, +1);
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+        sound_play(&g->snd, SFX_SELECT);
+        title_activate(g);
+      }
       if (in->press[ACT_QUIT]) g->want_quit = true;
       return true;
 
@@ -397,14 +467,20 @@ static bool menu_frame(Game *g, const Intent *in) {
       if (in->nav_down) newworld_adjust(g, +1, true);
       if (in->nav_left) newworld_adjust(g, -1, false);
       if (in->nav_right) newworld_adjust(g, +1, false);
-      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) start_new_world(g);
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+        sound_play(&g->snd, SFX_SELECT);
+        start_new_world(g);
+      }
       if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) g->state = FOX_TITLE; /* B / Esc back */
       return true;
 
     case FOX_PAUSE:
-      if (in->nav_up) menu_move(&g->menu, -1);
-      if (in->nav_down) menu_move(&g->menu, +1);
-      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) pause_activate(g);
+      if (in->nav_up) menu_step(g, -1);
+      if (in->nav_down) menu_step(g, +1);
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+        sound_play(&g->snd, SFX_SELECT);
+        pause_activate(g);
+      }
       if (in->press[ACT_HELP]) g->help_open = true;
       if (in->press[ACT_SNEAK]) g->state = FOX_PLAY; /* B resumes like a back button */
       return true;
@@ -430,9 +506,16 @@ void game_frame(Game *g, const Intent *in, float dt) {
     return;
   }
 
+  if (in->press[ACT_VIEW]) sound_play(&g->snd, SFX_VIEW);
+  if (in->press[ACT_FLY]) sound_play(&g->snd, SFX_FLY);
+
+  bool grounded_before = g->player.on_ground;
   player_update(&g->player, &g->world, in, dt);
+  if (in->press[ACT_JUMP] && grounded_before && !g->player.flying) sound_play(&g->snd, SFX_JUMP);
+  body_sounds(g, dt);
   interact(g, in);
   herd_update(&g->herd, &g->world, &g->player, dt);
+  particles_update(&g->fx, &g->world, dt);
 
   if (cfg.day_night) {
     g->time_of_day += dt / fox_maxf(30.0f, cfg.day_length_sec);
@@ -444,6 +527,39 @@ void game_frame(Game *g, const Intent *in, float dt) {
   stream_update(g, 1, 2, vr);
 
   if (g->status_time > 0.0f) g->status_time -= dt;
+
+  sound_frame(&g->snd, dt);
+}
+
+void game_script_break(Game *g) {
+  Player *p = &g->player;
+  /* The block under the feet, not the one under the crosshair: a headless
+   * player spawns above the terrain and spends the shot falling, so the raycast
+   * has nothing in reach. Aiming by hand still leaves the interesting part -
+   * world_set, the debris and the click - on the ordinary interaction path. */
+  p->pitch = -1.15f;
+  int bx = (int)floorf(p->pos.x), bz = (int)floorf(p->pos.z);
+  int by = -1;
+  for (int y = (int)floorf(p->pos.y); y > 0 && y > (int)floorf(p->pos.y) - 32; --y) {
+    Block b = world_get(&g->world, bx, y, bz);
+    if (b != BLK_AIR && b != BLK_WATER) { by = y; break; }
+  }
+  if (by < 0) {
+    fox_log("fx: no solid block under the player");
+    return;
+  }
+  p->has_target = true;
+  p->target = world_get(&g->world, bx, by, bz);
+  p->tx = bx; p->ty = by; p->tz = bz;
+  p->nx = 0; p->ny = 1; p->nz = 0;
+  p->act_cooldown = 0.0f;
+
+  Intent tap;
+  memset(&tap, 0, sizeof(tap));
+  tap.act[ACT_BREAK] = true;
+  interact(g, &tap);
+  fox_log("fx: broke %s at %d %d %d, %d chips", k_blocks[p->target].name ? k_blocks[p->target].name : "?",
+          bx, by, bz, g->fx.live);
 }
 
 /* -------------------------------------------------------------------- draw */
@@ -660,15 +776,25 @@ void game_draw(Game *g) {
     for (int i = 0; i < nb; ++i) renderer_box(&g->rend, &tmp[i]);
   }
   herd_submit(&g->herd, &g->world, &g->rend, g->sim_alpha);
+  int chips = particles_submit(&g->fx, &g->rend);
 
   int box_calls = renderer_draw_boxes(&g->rend, &vp, &cam.eye, &g->sky);
   if (fox_log_verbose())
-    fox_log("boxes: %d animals, %d calls", herd_live(&g->herd), box_calls);
+    fox_log("boxes: %d animals, %d chips, %d calls", herd_live(&g->herd), chips, box_calls);
   g->draws_last_frame += box_calls;
 
-  if (g->player.has_target && g->state == FOX_PLAY)
-    renderer_draw_highlight(&g->rend, &vp, &cam.eye, &g->sky, g->player.tx, g->player.ty,
-                            g->player.tz);
+  /* The outline is skipped for a voxel the camera is standing in. Two of its
+     twelve edges then straddle the eye and interpolate into a long spike across
+     the screen, and a block you are inside of is not worth marking anyway. */
+  if (g->player.has_target && g->state == FOX_PLAY) {
+    vec3 eye = player_eye(&g->player);
+    float dx = (float)g->player.tx + 0.5f - eye.x;
+    float dy = (float)g->player.ty + 0.5f - eye.y;
+    float dz = (float)g->player.tz + 0.5f - eye.z;
+    if (dx * dx + dy * dy + dz * dz > 1.44f)
+      renderer_draw_highlight(&g->rend, &vp, &cam.eye, &g->sky, g->player.tx, g->player.ty,
+                              g->player.tz);
+  }
 
   draw_hud(g);
 }

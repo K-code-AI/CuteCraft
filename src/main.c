@@ -29,6 +29,7 @@ typedef struct {
   bool show_title;   /* force the title screen */
   bool cont;         /* jump straight into the saved game */
   bool test_save;    /* scripted save/load check, no input needed */
+  bool test_fx;      /* scripted block break, to see the chips */
   float cam_yaw, cam_pitch, cam_rise;
   bool cam_set;
 } Options;
@@ -47,7 +48,7 @@ static void usage(const char *argv0) {
          "  --continue             skip the title and load the saved game\n"
          "  --show-title           force the title screen even with --world or --headless\n"
          "  --test-save            place and remove one block, save, reload, verify, exit\n"
-       
+         "  --test-fx              break a block under the crosshair, to shot the chips\n"
          "  --make-config          write a documented foxcraft.cfg and exit\n"
          "  --verbose\n",
          argv0);
@@ -99,6 +100,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--show-title")) o->show_title = true;
     else if (!strcmp(a, "--continue")) o->cont = true;
     else if (!strcmp(a, "--test-save")) o->test_save = true;
+    else if (!strcmp(a, "--test-fx")) o->test_fx = true;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
   }
@@ -329,6 +331,11 @@ int main(int argc, char **argv) {
       }
       if (quit_now) running = false;
     }
+
+    /* --test-fx pulls a block out from under the crosshair every few frames so
+     * a headless shot catches the chips mid-flight. It drives the same path a
+     * controller button takes, from here instead of the pad. */
+    if (opt.test_fx && game.state == FOX_PLAY && (frame % 10) == 0) game_script_break(&game);
 
     if (game.want_quit) running = false;
 
