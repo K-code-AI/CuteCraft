@@ -1,4 +1,4 @@
-# Foxcraft — voxel creative builder for R36S (RK3326 / Mali-G31 / GLES 2.0)
+# CuteCraft — voxel creative builder for R36S (RK3326 / Mali-G31 / GLES 2.0)
 
 Status: planning. Nothing implemented yet.
 
@@ -32,7 +32,7 @@ Performance rule from the project instructions (keep GPU usage low), enforced as
 ## 3. Repository layout
 
 ```
-foxcraft/
+cutecraft/
   src/
     main.c         boot, main loop (fixed 60 Hz sim + variable render), frame pacing
     gl.c/.h        EGL context, shader compile/link, small VBO/buffer helpers
@@ -183,6 +183,6 @@ EmuELEC 4.7 ships no compiler and a read-only system image, so the port is produ
 - EmuELEC already ships the SDL2 its emulators use, so the game links against that rather than bundling its own — which means the source must stay inside the SDL 2.0.9 API surface, since the headers used are the desktop's but the library is the console's.
 - The Mali blob's `libEGL` / `libGLESv2` are not on this machine, so the device link is done against generated **stub libraries** exposing exactly the entry points we call; at run time the loader binds to the real Mali driver on the console.
 - Video driver is chosen by environment (`SDL_VIDEODRIVER=kmsdrm|x11|fbcon`) in the launcher, with auto-detection, because EmuELEC frontends differ by image build.
-- `tools/build-device.sh` compiles for `aarch64-linux-gnu`, generates the stubs from the symbols the objects actually reference, and assembles the `roms/ports/foxcraft/` folder; `tools/install-port.sh` copies it to a mounted SD card or pushes it over ssh. The stubs are link-time only and are never shipped.
+- `tools/build-device.sh` compiles for `aarch64-linux-gnu`, generates the stubs from the symbols the objects actually reference, and assembles the `roms/ports/cutecraft/` folder; `tools/install-port.sh` copies it to a mounted SD card or pushes it over ssh. The stubs are link-time only and are never shipped.
 
 What that leaves unproven is hardware itself: the stub SONAMEs, `SDL_VIDEODRIVER` and the gamepad mapping are EmuELEC conventions rather than measurements, so the first boot is a checklist, not a formality — see `docs/PORT-R36S.md`.

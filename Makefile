@@ -1,4 +1,4 @@
-# Foxcraft - a voxel builder for the R36S (RK3326 / Mali-G31 / OpenGL ES 2.0)
+# CuteCraft - a voxel builder for the R36S (RK3326 / Mali-G31 / OpenGL ES 2.0)
 #
 #   make            host binary (SDL2 + EGL + GLES2)
 #   make check      headless run that writes a PNG of the last frame
@@ -6,7 +6,7 @@
 #   make device     cross-compiled aarch64 binary + port folder (see docs/PORT-R36S.md)
 #   make clean
 
-NAME    := foxcraft
+NAME    := cutecraft
 BUILD   := build
 SRCS    := $(sort $(wildcard src/*.c))
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Foxcraft device probe. Copy this file to the card, run it, and hand back the log it
+# CuteCraft device probe. Copy this file to the card, run it, and hand back the log it
 # writes next to itself. Nothing is installed, changed or deleted; every command is a
 # read, and anything that needs root is marked rather than attempted.
 #
@@ -22,7 +22,7 @@ if [ -n "$BASH_VERSION" ]; then
 else
   exec >> "$LOG" 2>&1
 fi
-echo "foxcraft device probe"
+echo "cutecraft device probe"
 echo "script:  $SCRIPT_PATH"
 echo "log:     $LOG"
 echo "date:    $(date 2>/dev/null || echo 'no date command')"
@@ -65,7 +65,7 @@ run "cat /sys/class/drm/card0/device/uevent 2>/dev/null"
 run "ls /usr/lib/dri 2>/dev/null | head -20"
 run "ls /usr/lib/libgl-dri 2>/dev/null | head -20"
 run 'ls -l /usr/lib/*mali* /usr/lib/*/libmali* 2>/dev/null | head -10'
-# The three names foxcraft links against. The symlink arrow is what the loader sees.
+# The three names cutecraft links against. The symlink arrow is what the loader sees.
 for pat in 'libSDL2*' 'libEGL*' 'libGLESv2*' 'libgbm*' 'libdrm*'; do
   printf '\n-- %s --\n' "$pat"
   run "ls -l /usr/lib/$pat /usr/lib64/$pat /lib/$pat 2>/dev/null | head -12"
@@ -110,9 +110,9 @@ else
   note "symlinks here: NO (the card is probably FAT)"
 fi
 
-sec "foxcraft binary"
-BIN="$SCRIPT_DIR/foxcraft/foxcraft"
-[ -x "$BIN" ] || BIN="$SCRIPT_DIR/foxcraft"
+sec "cutecraft binary"
+BIN="$SCRIPT_DIR/cutecraft/cutecraft"
+[ -x "$BIN" ] || BIN="$SCRIPT_DIR/cutecraft"
 if [ -x "$BIN" ]; then
   run "ls -l \"$BIN\""
   # The loader's own complaint is the most useful line in this file.
@@ -120,7 +120,7 @@ if [ -x "$BIN" ]; then
   run 'timeout 60 "$BIN" --headless --frames 3 --savedir /tmp --screenshot /tmp/probe.ppm; echo "status: $?"'
   run "ls -l /tmp/probe.ppm 2>/dev/null"
 else
-  note "no executable at $SCRIPT_DIR/foxcraft/foxcraft or $SCRIPT_DIR/foxcraft"
+  note "no executable at $SCRIPT_DIR/cutecraft/cutecraft or $SCRIPT_DIR/cutecraft"
 fi
 
 sec "done"

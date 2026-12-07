@@ -242,7 +242,7 @@ bool cfg_load(Config *c, const char *path) {
 
 bool cfg_write_template(const char *path) {
   static const char *tpl =
-      "# Foxcraft settings - edit, then restart the game.\n"
+      "# CuteCraft settings - edit, then restart the game.\n"
       "# Lines starting with # are comments. Missing entries keep the default.\n"
       "\n"
       "# Look speed in radians per second at full stick deflection.\n"

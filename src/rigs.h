@@ -1,4 +1,4 @@
-/* Foxcraft - box rigs for the fox player and the roaming animals.
+/* CuteCraft - box rigs for the fox player and the roaming animals.
  *
  * Every creature is a handful of textured boxes so there are no model files,
  * and all of them land in one batched draw call.

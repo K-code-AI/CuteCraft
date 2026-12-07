@@ -1,4 +1,4 @@
-/* Foxcraft - 5x7 bitmap font, painted into one small texture at boot.
+/* CuteCraft - 5x7 bitmap font, painted into one small texture at boot.
  * UI text is drawn in upper case; lowercase letters reuse the same cells.
  */
 #include "atlas.h"

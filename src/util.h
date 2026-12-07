@@ -1,4 +1,4 @@
-/* Foxcraft - small shared helpers. No dependencies beyond libc. */
+/* CuteCraft - small shared helpers. No dependencies beyond libc. */
 #ifndef FOX_UTIL_H
 #define FOX_UTIL_H
 

@@ -2,5 +2,5 @@ build/
 *.o
 *.ppm
 *.png
-foxcraft
-foxcraft-asan
+cutecraft
+cutecraft-asan

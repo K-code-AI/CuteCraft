@@ -1,4 +1,4 @@
-/* Foxcraft - the single procedural texture atlas.
+/* CuteCraft - the single procedural texture atlas.
  *
  * Everything the game draws lives in two textures built once at boot:
  *   atlas  256x256  - 8x8 grid of 32px tiles: block faces, pelts, sky, swatches

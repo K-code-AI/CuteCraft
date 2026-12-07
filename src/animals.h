@@ -1,4 +1,4 @@
-/* Foxcraft - the herds: rabbits, chickens, deer and wild foxes.
+/* CuteCraft - the herds: rabbits, chickens, deer and wild foxes.
  *
  * A fixed pool of creatures lives around the player. They spawn on grass in a
  * ring ahead of the camera, wander with a small state machine, run away when

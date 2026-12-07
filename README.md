@@ -1,4 +1,4 @@
-# Foxcraft
+# CuteCraft
 
 A small creative block-building game for the R36S handheld (RK3326, Mali-G31, 1 GB RAM,
 OpenGL ES 2.0). Dig and place blocks, fly, walk around as a fox, and watch the animals
@@ -14,20 +14,20 @@ Needs a C11 compiler, SDL2 dev headers and an EGL/GLES2 driver (any Linux deskto
 them; the game uses only ES 2.0 features).
 
 ```sh
-make -j8                 # -> build/foxcraft
-./build/foxcraft         # windowed 640x480, keyboard + mouse
+make -j8                 # -> build/cutecraft
+./build/cutecraft         # windowed 640x480, keyboard + mouse
 make check               # headless 3-frame smoke test on the CPU rasteriser
 ```
 
 Useful switches: `--world small|medium|large`, `--seed 1234`, `--continue` to jump
 straight into the saved world, `--fullscreen`, `--headless --frames N --screenshot
-out.ppm`, `--make-config` to write a starting `foxcraft.cfg`, `--help` for the rest.
+out.ppm`, `--make-config` to write a starting `cutecraft.cfg`, `--help` for the rest.
 
 For checking effects without a pad: `--test-fx` pulls the block out from under the player
 every few frames, so a headless shot catches the chips mid-flight.
 
 Without `--world` the game opens on a title screen: NEW WORLD picks a size and seed,
-CONTINUE loads the save from the data directory (`foxcraft-save.txt`, a plain text file
+CONTINUE loads the save from the data directory (`cutecraft-save.txt`, a plain text file
 listing only the blocks you changed). Quitting from the pause menu saves automatically.
 
 ## Worlds
@@ -63,7 +63,7 @@ output; `sound = off` in the config does the same.
 ## Controls
 
 See [docs/CONTROLS.md](docs/CONTROLS.md) for the full table — keyboard and the R36S pad
-share the same actions, and both are rebindable in `foxcraft.cfg`.
+share the same actions, and both are rebindable in `cutecraft.cfg`.
 
 ## Performance notes
 
@@ -77,8 +77,8 @@ struggles, drop `render_scale` to 50 for a half-res upscale before touching anyt
 The game only uses ES 2.0 and SDL2 calls that exist on EmuELEC 4.7, and there is no
 on-device compiler, so it is cross-compiled for `aarch64-linux-gnu` and installed as a
 Ports entry: `make device`, then `sh tools/install-port.sh /run/media/you/<card>`. The
-launcher lands in `ports_scripts/foxcraft.sh` with the game in `ports_scripts/foxcraft/`,
-and it keeps what it printed in `ports_scripts/foxcraft.log` — read that first when the
+launcher lands in `ports_scripts/cutecraft.sh` with the game in `ports_scripts/cutecraft/`,
+and it keeps what it printed in `ports_scripts/cutecraft.log` — read that first when the
 port closes without a window. A pad SDL does not know about is still playable: the game
 loads any controller database it can find and otherwise drives the joystick raw. Details,
 the tuning order and troubleshooting are in [docs/PORT-R36S.md](docs/PORT-R36S.md).

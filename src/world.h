@@ -1,4 +1,4 @@
-/* Foxcraft - the voxel world: storage, generation, and the change log.
+/* CuteCraft - the voxel world: storage, generation, and the change log.
  *
  * Worlds are a fixed box chosen at creation (see WorldSpec in cfg.h), split
  * into CHUNK_XZ wide columns that stream in and out. Nothing about the size is

@@ -1,6 +1,6 @@
-/* Foxcraft - save and load. See save.h for the file format.
+/* CuteCraft - save and load. See save.h for the file format.
  *
- * The body is plain text on purpose: it sits next to foxcraft.cfg on a FAT
+ * The body is plain text on purpose: it sits next to cutecraft.cfg on a FAT
  * partition, and being able to read or fix it by hand matters more than a few
  * bytes. Writes go through fox_write_file_atomic, so an interrupted save can
  * never destroy the previous one. Allocation happens once per save, never per
@@ -15,12 +15,12 @@
 #include <string.h>
 #include <strings.h>
 
-#define SAVE_MAGIC "foxcraft-save"
+#define SAVE_MAGIC "cutecraft-save"
 /* 2: the hotbar grew to twenty-one slots and the three colour swatches became
  * the full wheel. Version 1 files still load; see save_block_alias. */
 #define SAVE_VERSION 2
 #define SAVE_FIRST_VERSION 1
-#define SAVE_NAME "foxcraft-save.txt"
+#define SAVE_NAME "cutecraft-save.txt"
 
 /* Upper bound on edits we are willing to read back. 200k voxels is a very long
  * building session and roughly 4 MB of text - plenty for this game, and it
@@ -172,7 +172,7 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
       int ver = 0;
       char magic[32];
       if (sscanf(s, "%31s %d", magic, &ver) != 2 || strcmp(magic, SAVE_MAGIC) != 0) {
-        snprintf(msg, msg_len, "LOAD FAILED: not a Foxcraft save");
+        snprintf(msg, msg_len, "LOAD FAILED: not a CuteCraft save");
         free(work);
         return false;
       }

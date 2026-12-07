@@ -1,4 +1,4 @@
-/* Foxcraft - entry point: options, main loop, frame pacing. */
+/* CuteCraft - entry point: options, main loop, frame pacing. */
 
 #include "cfg.h"
 #include "game.h"
@@ -51,7 +51,7 @@ static void usage(const char *argv0) {
          "  --show-title           force the title screen even with --world or --headless\n"
          "  --test-save            place and remove one block, save, reload, verify, exit\n"
          "  --test-fx              break a block under the crosshair, to shot the chips\n"
-         "  --make-config          write a documented foxcraft.cfg and exit\n"
+         "  --make-config          write a documented cutecraft.cfg and exit\n"
          "  --verbose\n",
          argv0);
 }
@@ -120,7 +120,7 @@ int main(int argc, char **argv) {
 
   cfg_defaults(&cfg);
   char cfgpath[600];
-  snprintf(cfgpath, sizeof(cfgpath), "%s/foxcraft.cfg", cfg_data_dir());
+  snprintf(cfgpath, sizeof(cfgpath), "%s/cutecraft.cfg", cfg_data_dir());
   if (opt.write_config) {
     bool ok = cfg_write_template(cfgpath);
     printf("%s %s\n", ok ? "wrote" : "failed to write", cfgpath);
@@ -130,10 +130,10 @@ int main(int argc, char **argv) {
   if (opt.preset_set) cfg.preset = opt.preset;
   if (opt.seed_set) cfg.seed = opt.seed;
 
-  fox_log("%s %s starting (world: %s, seed %u)", FOX_NAME, FOX_VERSION,
+  fox_log("%s %s starting (world: %s, seed %u)", GAME_NAME, FOX_VERSION,
           world_spec(cfg.preset)->name, cfg.seed);
 
-  if (!gl_init(opt.width, opt.height, FOX_NAME, opt.fullscreen, opt.headless)) {
+  if (!gl_init(opt.width, opt.height, GAME_NAME, opt.fullscreen, opt.headless)) {
     fprintf(stderr, "could not create an OpenGL ES 2.0 context\n");
     return 1;
   }

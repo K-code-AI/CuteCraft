@@ -1,4 +1,4 @@
-/* Foxcraft - OpenGL ES 2.0 renderer.
+/* CuteCraft - OpenGL ES 2.0 renderer.
  *
  * Budget rules that keep the Mali-G31 comfortable: one shader program for the
  * whole game, one atlas texture, one draw call per chunk, frustum + distance

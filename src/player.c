@@ -9,6 +9,8 @@
 #define GRAVITY 24.0f
 #define JUMP_VEL 7.8f
 #define MAX_FALL 42.0f
+#define BODY_TURN 8.0f /* rad/s the model spends catching up with the crosshair */
+#define STAND_SPEED 0.08f /* blocks/s: below this the fox is standing, not walking */
 
 static bool box_blocked(const World *w, vec3 p) {
   int x0 = (int)floorf(p.x - P_HALF_W + 0.001f), x1 = (int)floorf(p.x + P_HALF_W - 0.001f);
@@ -36,6 +38,7 @@ void player_init(Player *p, const World *w) {
   p->vel = v3(0, 0, 0);
   p->yaw = 0.6f;
   p->pitch = -0.12f;
+  p->body_yaw = p->yaw;
   p->on_ground = false;
   p->flying = false;
   p->third_person = false;
@@ -199,6 +202,24 @@ void player_update(Player *p, const World *w, const Intent *in, float dt) {
   p->speed01 = fox_clampf(hs / WALK_SPEED, 0.0f, 1.4f);
   p->walk_phase += hs * dt * 2.4f;
   if (p->walk_phase > 1000.0f) p->walk_phase -= 1000.0f;
+
+  /* Which way the model points. In first person nobody can see it, so it keeps
+     tracking the camera exactly as it always did. In third person the fox is the
+     thing on screen: swinging the camera around to look behind used to spin it on
+     its heels while its feet stayed put. Now it only turns to face the crosshair
+     while its feet are actually moving, and holds its heading when standing still
+     - which also means you can orbit the camera and study the model. */
+  if (!p->third_person) {
+    p->body_yaw = p->yaw;
+  } else if (hs > STAND_SPEED) {
+    float d = p->yaw - p->body_yaw;
+    while (d > 3.14159265f) d -= 6.2831853f;
+    while (d < -3.14159265f) d += 6.2831853f;
+    float step = BODY_TURN * dt;
+    p->body_yaw += fox_clampf(d, -step, step);
+  }
+  while (p->body_yaw > 3.14159265f) p->body_yaw -= 6.2831853f;
+  while (p->body_yaw < -3.14159265f) p->body_yaw += 6.2831853f;
 
   if (p->act_cooldown > 0.0f) p->act_cooldown -= dt;
   /* Aiming is deliberately not decided here. It belongs to the frame, after the

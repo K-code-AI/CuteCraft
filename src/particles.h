@@ -1,4 +1,4 @@
-/* Foxcraft - block chips and footstep dust.
+/* CuteCraft - block chips and footstep dust.
  *
  * A particle is one of the boxes the creatures are already built from, so the
  * effect costs no extra draw call. The herd needs at most 10 animals x 40

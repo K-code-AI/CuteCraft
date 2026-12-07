@@ -1,4 +1,4 @@
-/* Foxcraft - heads-up display.
+/* CuteCraft - heads-up display.
  *
  * Text comes from the baked 5x7 font, icons from the world atlas. Everything
  * batches into one vertex list so the whole HUD costs at most two draw calls.

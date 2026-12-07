@@ -623,7 +623,7 @@ static void draw_title(Game *g) {
   hud_rect(h, 0, hh * 2 / 3, w, hh / 3, 0.10f, 0.16f, 0.12f, 1.0f);
 
   int y = hh / 8;
-  hud_text_centered(h, FOX_NAME, y, 5, 0.98f, 0.62f, 0.20f, 1.0f);
+  hud_text_centered(h, GAME_NAME, y, 5, 0.98f, 0.62f, 0.20f, 1.0f);
   hud_text_centered(h, "a small world for a small fox", y + 44, 1, 0.75f, 0.78f, 0.82f, 1.0f);
 
   draw_menu(g, hh / 2 + 16);
@@ -799,8 +799,13 @@ void game_draw(Game *g) {
   renderer_boxes_reset(&g->rend);
   BoxInst tmp[RIG_MAX_BOXES];
   if (g->player.third_person) {
-    int nb = rig_animal(tmp, RIG_MAX_BOXES, SPECIES_FOX, g->player.pos, g->player.yaw,
-                        g->player.walk_phase, g->player.speed01, -g->player.pitch,
+    /* A rig tips its head up on a positive pitch, which is the same sign the
+     * camera uses. It used to be passed negated, so looking at the sky made the
+     * fox study the ground. It is also clamped: the eye may look straight up, a
+     * neck may not. */
+    int nb = rig_animal(tmp, RIG_MAX_BOXES, SPECIES_FOX, g->player.pos, g->player.body_yaw,
+                        g->player.walk_phase, g->player.speed01,
+                        fox_clampf(g->player.pitch, -0.7f, 0.7f),
                         g->player.sneak ? 0.92f : 1.0f);
     for (int i = 0; i < nb; ++i) renderer_box(&g->rend, &tmp[i]);
   }

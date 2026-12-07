@@ -1,4 +1,4 @@
-/* Foxcraft - chunk mesher.
+/* CuteCraft - chunk mesher.
  *
  * Turns one chunk column into two triangle lists (opaque, water). Ambient
  * occlusion and a per-face directional shade are baked into the vertex, so the

@@ -1,4 +1,4 @@
-/* Foxcraft - the herds.
+/* CuteCraft - the herds.
  *
  * No pathfinding, no heap, no full-world scans: each animal is a few floats
  * that follow the same three rules every sim step (gravity + ground snap,

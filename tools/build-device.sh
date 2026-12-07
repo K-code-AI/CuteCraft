@@ -1,5 +1,5 @@
 #!/bin/sh
-# Cross-compile Foxcraft for the R36S (RK3326, aarch64) and assemble the EmuELEC port.
+# Cross-compile CuteCraft for the R36S (RK3326, aarch64) and assemble the EmuELEC port.
 #
 #   sh tools/build-device.sh                    # -> build/device/ports_scripts/
 #   CROSS_CC=... BUILD=... sh tools/build-device.sh
@@ -13,7 +13,7 @@
 # used; newer calls would link against a stub and then fail to resolve on the device.
 set -eu
 
-NAME=foxcraft
+NAME=cutecraft
 CC=${CROSS_CC:-aarch64-linux-gnu-gcc}
 READELF=${READELF:-${CC%-gcc}-readelf}
 command -v "$READELF" >/dev/null 2>&1 || READELF=readelf
@@ -118,8 +118,8 @@ echo "  glibc:   needs at most 2.$worst (device has $GLIBC_FLOOR)"
 # ---------------------------------------------------------------- package
 echo "==> packaging port"
 install -m 755 "$BUILD/$NAME" "$PORT/$NAME"
-install -m 755 tools/foxcraft.sh "$PORT_ROOT/$NAME.sh"
-if [ -f foxcraft.cfg ]; then install -m 644 foxcraft.cfg "$PORT/foxcraft.cfg"; fi
+install -m 755 tools/cutecraft.sh "$PORT_ROOT/$NAME.sh"
+if [ -f cutecraft.cfg ]; then install -m 644 cutecraft.cfg "$PORT/cutecraft.cfg"; fi
 
 echo
 echo "==> result"

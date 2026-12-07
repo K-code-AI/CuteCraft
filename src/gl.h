@@ -1,4 +1,4 @@
-/* Foxcraft - EGL / OpenGL ES 2.0 context and tiny shader helpers.
+/* CuteCraft - EGL / OpenGL ES 2.0 context and tiny shader helpers.
  *
  * Two creation paths on purpose:
  *   windowed  - SDL2 owns the native window (the R36S and desktop case)

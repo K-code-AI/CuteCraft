@@ -1,4 +1,4 @@
-/* Foxcraft - the game loop glue: streaming, interaction, time of day. */
+/* CuteCraft - the game loop glue: streaming, interaction, time of day. */
 #ifndef FOX_GAME_H
 #define FOX_GAME_H
 

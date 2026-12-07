@@ -1,4 +1,4 @@
-/* Foxcraft - offline probe for the mixer.
+/* CuteCraft - offline probe for the mixer.
  *
  * "This step is too harsh" is a claim about amplitude, bandwidth and length, so
  * the probe measures those three rather than trusting an ear in a terminal: it
@@ -299,7 +299,7 @@ int main(int argc, char **argv) {
   }
 
   static int16_t buf[RENDER_MAX];
-  printf("== foxcraft sound probe  tag=%s  rate=%d Hz mono  volume=1.00 ==\n", tag, s_rate);
+  printf("== cutecraft sound probe  tag=%s  rate=%d Hz mono  volume=1.00 ==\n", tag, s_rate);
   printf("%-8s %7s %6s %7s %8s %7s %8s %6s %7s %6s %8s %7s %7s\n", "effect", "peak", "rms",
          "dur_ms", "zcr_hz", "dom_hz", "cent_hz", "<600%", "600-2k%", ">2k%", "end_jump", "dBFS",
          "dB(A)");

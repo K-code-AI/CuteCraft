@@ -1,4 +1,4 @@
-/* Foxcraft - the chips.
+/* CuteCraft - the chips.
  *
  * Physics here is deliberately stupid: gravity, a bounce with no friction
  * model, and a stop when a solid voxel turns up under the chip. It reads as

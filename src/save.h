@@ -1,8 +1,8 @@
-/* Foxcraft - the save file.
+/* CuteCraft - the save file.
  *
- * One human-readable text file per game, next to foxcraft.cfg:
+ * One human-readable text file per game, next to cutecraft.cfg:
  *
- *   foxcraft-save 1
+ *   cutecraft-save 1
  *   world = medium
  *   seed = 20231218
  *   time = 0.342

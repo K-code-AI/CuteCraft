@@ -1,7 +1,7 @@
-/* Foxcraft - tunables, world presets, and the remappable control table.
+/* CuteCraft - tunables, world presets, and the remappable control table.
  *
  * Everything the R36S owner might want to change without rebuilding lives in
- * foxcraft.cfg next to the save file, so a wrong stick direction is a one-line
+ * cutecraft.cfg next to the save file, so a wrong stick direction is a one-line
  * fix on the console rather than a recompile.
  */
 #ifndef FOX_CFG_H
@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define FOX_NAME "Foxcraft"
+#define GAME_NAME "CuteCraft"
 #define FOX_VERSION "0.1.0"
 
 #define CHUNK_XZ 16 /* chunks are CHUNK_XZ wide and deep; height follows the preset */
@@ -113,7 +113,7 @@ void cfg_defaults(Config *c);
 bool cfg_load(Config *c, const char *path);   /* missing file is not an error */
 bool cfg_write_template(const char *path);    /* documents every option */
 
-/* Directory used for foxcraft.cfg, foxcraft.save and screenshots. */
+/* Directory used for cutecraft.cfg, cutecraft.save and screenshots. */
 const char *cfg_data_dir(void);
 void cfg_set_data_dir(const char *dir);
 

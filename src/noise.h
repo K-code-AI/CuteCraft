@@ -1,4 +1,4 @@
-/* Foxcraft - seeded value noise used by worldgen and the procedural textures. */
+/* CuteCraft - seeded value noise used by worldgen and the procedural textures. */
 #ifndef FOX_NOISE_H
 #define FOX_NOISE_H
 

@@ -1,4 +1,4 @@
-/* Foxcraft - vec3 / mat4 / frustum. Column-major matrices, GLSL compatible. */
+/* CuteCraft - vec3 / mat4 / frustum. Column-major matrices, GLSL compatible. */
 #ifndef FOX_MAT_H
 #define FOX_MAT_H
 

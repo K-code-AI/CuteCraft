@@ -1,4 +1,4 @@
-/* Foxcraft - bitmap font texture and text metrics. */
+/* CuteCraft - bitmap font texture and text metrics. */
 #ifndef FOX_FONT_H
 #define FOX_FONT_H
 

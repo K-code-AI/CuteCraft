@@ -1,4 +1,4 @@
-/* Foxcraft - procedural sound.
+/* CuteCraft - procedural sound.
  *
  * No audio files and no decoder: every effect is one or two oscillators and a
  * noise generator, mixed into short blocks and handed to SDL_QueueAudio. That

@@ -58,7 +58,7 @@ way.
 
 ## Rebinding
 
-Run `foxcraft --make-config` to write a starting `foxcraft.cfg`, then edit it. Actions
+Run `cutecraft --make-config` to write a starting `cutecraft.cfg`, then edit it. Actions
 take a key name or character and up to two pad buttons:
 
 ```ini

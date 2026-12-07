@@ -1,4 +1,4 @@
-/* Foxcraft - the mixer.
+/* CuteCraft - the mixer.
  *
  * A triangle wave and a filtered noise generator are enough for every sound a
  * block game needs, and they cost nothing on a Cortex-A35: one 256-sample

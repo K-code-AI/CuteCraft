@@ -1,4 +1,4 @@
-/* Foxcraft - input: gamepad first, keyboard and mouse as the desktop fallback.
+/* CuteCraft - input: gamepad first, keyboard and mouse as the desktop fallback.
  *
  * Produces an Intent each frame so the simulation never talks to SDL directly.
  */

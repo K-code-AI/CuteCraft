@@ -1,4 +1,4 @@
-/* Foxcraft - the fox player: movement, collision and animation state. */
+/* CuteCraft - the fox player: movement, collision and animation state. */
 #ifndef FOX_PLAYER_H
 #define FOX_PLAYER_H
 
@@ -19,6 +19,8 @@ typedef struct {
   vec3 pos; /* feet */
   vec3 vel;
   float yaw, pitch;
+  float body_yaw; /* which way the model points. It trails `yaw` in third person so
+                   * swinging the camera around does not spin the fox on its heels. */
   bool on_ground;
   bool flying;
   bool third_person;

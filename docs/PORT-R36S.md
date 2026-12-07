@@ -20,10 +20,10 @@ That cross-compiles every source with `aarch64-linux-gnu-gcc` (`-Os`, `--gc-sect
 links against generated stubs, checks the result, and assembles `build/device/ports_scripts/`:
 
 ```
-foxcraft.sh          launcher, shown in the Ports menu
-foxcraft/foxcraft    the game
-foxcraft/saves/      written by the game at run time
-foxcraft.cfg         optional defaults, copied when present
+cutecraft.sh          launcher, shown in the Ports menu
+cutecraft/cutecraft    the game
+cutecraft/saves/      written by the game at run time
+cutecraft.cfg         optional defaults, copied when present
 ```
 
 ### Why the link uses stub libraries
@@ -80,9 +80,9 @@ The launcher goes in `ports_scripts/`, the game in a folder of the same name one
 down, which is how EmulationStation pairs a Ports entry with its script:
 
 ```
-/storage/roms/ports_scripts/foxcraft.sh
-/storage/roms/ports_scripts/foxcraft/foxcraft
-/storage/roms/ports_scripts/foxcraft/saves/
+/storage/roms/ports_scripts/cutecraft.sh
+/storage/roms/ports_scripts/cutecraft/cutecraft
+/storage/roms/ports_scripts/cutecraft/saves/
 ```
 
 Restart EmulationStation afterwards so Ports gets rescanned.
@@ -96,15 +96,15 @@ to create — the loader aliases, the log — goes to `/tmp` or beside the scrip
 | --- | --- | --- |
 | `SDL_VIDEODRIVER` | `kmsdrm` | The panel is driven through DRM/KMS. If nothing appears, try removing it, or `x11` with the X addon. |
 | `SDL_GAMECONTROLLERCONFIG_FILE` | `gamecontrollerdb.txt` in the game folder or beside the launcher | Only used when that file exists; the game also looks on its own. |
-| `LD_LIBRARY_PATH` | `/tmp/foxcraft-lib` | Aliases the launcher creates for SONAMEs an older build asked for. |
-| `FOXCRAFT_ARGS` | empty | Extra arguments for the binary, e.g. `--verbose` or `--world small`. |
+| `LD_LIBRARY_PATH` | `/tmp/cutecraft-lib` | Aliases the launcher creates for SONAMEs an older build asked for. |
+| `CUTECRAFT_ARGS` | empty | Extra arguments for the binary, e.g. `--verbose` or `--world small`. |
 
-stdout and stderr are appended to `ports_scripts/foxcraft.log`, because EmulationStation
+stdout and stderr are appended to `ports_scripts/cutecraft.log`, because EmulationStation
 reclaims the console the moment the port exits and a crash that prints nothing is
 undebuggable. Read that file first for any report of "it closes right away":
 
 ```sh
-tail -30 /storage/roms/ports_scripts/foxcraft.log
+tail -30 /storage/roms/ports_scripts/cutecraft.log
 ```
 
 `--verbose` logs the video driver, the GL context, the framebuffer size, which gamepad was
@@ -114,7 +114,7 @@ found and how it was reached, and which block the crosshair is on.
 
 The built-in pad shows up as `play_joystick` with vendor and product id 0000, which no
 stock mapping table matches. SDL2 therefore reports it as *not* a game controller, and a
-game that only opens game controllers sees no pad at all. Foxcraft does both: it loads
+game that only opens game controllers sees no pad at all. CuteCraft does both: it loads
 whichever `gamecontrollerdb.txt` it can find — beside the binary, the current directory,
 `/usr/config/SDL-GameControllerDB/`, `/storage/roms/ports/PortMaster/` — and when nothing
 matches it opens the joystick raw and reads the ordinary Linux button and axis order, dpad
@@ -125,7 +125,7 @@ on a desktop that has no controller db installed.
 
 Order matters: each step costs less than the previous one.
 
-1. `render_scale 50` in `foxcraft.cfg` — half-resolution render upscaled to the panel.
+1. `render_scale 50` in `cutecraft.cfg` — half-resolution render upscaled to the panel.
    Usually buys the most headroom for the least harm, because pixel art survives it.
 2. `view_distance` — pull it in. Fog is already hiding the edge, so this mostly costs
    peripheral terrain.
@@ -139,9 +139,9 @@ calls and 150k vertices per frame, one chunk remeshed per frame at most.
 
 | Symptom | Likely cause |
 | --- | --- |
-| Fails to start, loader complains about a `.so` | A stub SONAME does not match the device. The three names are in the table above; exit code 127 in `foxcraft.log` means a missing library. |
+| Fails to start, loader complains about a `.so` | A stub SONAME does not match the device. The three names are in the table above; exit code 127 in `cutecraft.log` means a missing library. |
 | `version 'GLIBC_2.x' not found` | Something calls into the C library with a version newer than 2.36. The build script pins them; add the symbol to `tools/glibc-floor.h`. |
-| Starts, black screen, no error | Wrong `SDL_VIDEODRIVER`, or the GL context is not ES 2. Run with `FOXCRAFT_ARGS=--verbose` and read `foxcraft.log`. |
+| Starts, black screen, no error | Wrong `SDL_VIDEODRIVER`, or the GL context is not ES 2. Run with `CUTECRAFT_ARGS=--verbose` and read `cutecraft.log`. |
 | `SDL_GL_CreateContext` fails | The Mali blob refused even the explicit ES 2 request `src/gl.c` now makes. The log says which request failed. |
 | Pad does nothing | It is unmapped and raw access found nothing — check the `gamepad:` line in the log for the name, axes and button count it saw. |
 | Runs at a few fps at first, then settles | Chunk generation. It is capped at one mesh per frame on purpose so the frame rate never stalls. |
