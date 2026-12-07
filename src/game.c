@@ -291,6 +291,10 @@ static void body_sounds(Game *g, float dt) {
   (void)dt;
 }
 
+/* Break and build against whatever the frame's camera ray picked. This used to
+ * re-aim from the fox's own eye after every change to refresh the outline, which
+ * moved the mark off the crosshair for as long as a button was held; the next
+ * frame picks again anyway, and the cooldown between actions is much longer. */
 static void interact(Game *g, const Intent *in) {
   World *w = &g->world;
   Player *p = &g->player;
@@ -308,7 +312,6 @@ static void interact(Game *g, const Intent *in) {
                       face_from_normal(p->nx, p->ny, p->nz), b, 12);
       sound_play(&g->snd, SFX_BREAK);
       p->act_cooldown = 0.22f;
-      player_update_target(p, w);
     }
   } else if (in->act[ACT_PLACE] && p->act_cooldown <= 0.0f) {
     int bx = p->tx + p->nx, by = p->ty + p->ny, bz = p->tz + p->nz;
@@ -320,7 +323,6 @@ static void interact(Game *g, const Intent *in) {
         world_set(w, bx, by, bz, put);
         sound_play(&g->snd, SFX_PLACE);
         p->act_cooldown = 0.22f;
-        player_update_target(p, w);
       }
     }
   }

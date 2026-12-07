@@ -201,6 +201,7 @@ void player_update(Player *p, const World *w, const Intent *in, float dt) {
   if (p->walk_phase > 1000.0f) p->walk_phase -= 1000.0f;
 
   if (p->act_cooldown > 0.0f) p->act_cooldown -= dt;
-
-  player_update_target(p, w);
+  /* Aiming is deliberately not decided here. It belongs to the frame, after the
+     camera has settled: in third person the camera is not where the eye is, and
+     having the body pick as well meant two rays fighting over one outline. */
 }
