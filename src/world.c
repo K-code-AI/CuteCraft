@@ -237,8 +237,17 @@ static float terrain_height_f(const World *w, float x, float z) {
   float n = fbm2(x * 0.0135f, z * 0.0135f, 4, w->seed);
   float ridge = ridge2(x * 0.0055f, z * 0.0055f, 3, w->seed ^ 0x515a7u);
   float mount = fox_smooth_between(0.58f, 0.92f, ridge) * w->spec->mountain_amt;
-  float basin = fox_smooth_between(0.60f, 0.88f, fbm2(x * 0.021f, z * 0.021f, 2, w->seed ^ 0x2a7b3u));
-  float h = (float)w->water_y + 2.5f + (n - 0.5f) * w->spec->hill_amt + mount - basin * 8.0f;
+  /* Ground has to fall below the water line somewhere, often enough that a player
+   * meets it inside the first few hundred steps. The old window was so narrow, and
+   * the dig so shallow, that the medium world held a hundred and ninety water
+   * voxels in total - a promise of ponds with nothing in it. Wide and shallow wins
+   * over narrow and deep: the shores come out as beaches instead of pits. */
+  float basin = fox_smooth_between(0.52f, 0.80f, fbm2(x * 0.016f, z * 0.016f, 2, w->seed ^ 0x2a7b3u));
+  float h = (float)w->water_y + 2.5f + (n - 0.5f) * w->spec->hill_amt + mount - basin * 11.0f;
+  /* Six blocks of depth is the deepest lake and also the floor they all share, so
+     no basin can chew through to the bottom of the world. */
+  float floor_y = (float)(w->water_y - 6);
+  if (h < floor_y) h = floor_y;
   /* a flat apron near the border keeps the visible world edge tidy */
   float ex = fox_minf(x, (float)(w->spec->sx - 1 - x));
   float ez = fox_minf(z, (float)(w->spec->sz - 1 - z));
