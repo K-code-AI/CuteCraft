@@ -214,13 +214,13 @@ static void paint_water(T t) {
 }
 
 static void paint_sky(T t, int zr, int zg, int zb, int hr, int hg, int hb) {
-  /* vertical gradient with a 4x4 bayer dither so the sky never band */
-  static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+  /* Smooth ramp only: the sky is drawn with linear filtering, and a baked bayer dither
+     would magnify into visible 8px checks across the screen. */
   for (int y = 0; y < ATLAS_TILE; ++y) {
     float k = (float)y / (float)(ATLAS_TILE - 1);
     k = k * k * (3.0f - 2.0f * k) * 0.35f + k * 0.65f;
     for (int x = 0; x < ATLAS_TILE; ++x) {
-      int d = (bayer[y & 3][x & 3] - 8) ;
+      int d = 0;
       tpx(t, x, y, (int)fox_lerp((float)zr, (float)hr, k) + d,
           (int)fox_lerp((float)zg, (float)hg, k) + d, (int)fox_lerp((float)zb, (float)hb, k) + d, 255);
     }

@@ -34,7 +34,9 @@ static const char *FOX_VS =
     "  vLight = aShade * uLight;\n"
     "  vec3 dv = wp - uEye;\n"
     "  float d = length(dv);\n"
-    "  vFog = clamp(exp2(-d * d * uFogDensity), 0.0, 1.0) * uFogOn;\n"
+    "  /* uFogOn gates whether fog is applied at all: off must leave the colour alone,\n"
+    "     not mean 'fully fogged'. */\n"
+    "  vFog = uFogOn > 0.5 ? clamp(exp2(-d * d * uFogDensity), 0.0, 1.0) : 1.0;\n"
     "}\n";
 
 static const char *FOX_FS =
@@ -370,12 +372,26 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glDisable(GL_CULL_FACE);
 
+  /* Sky quads are authored in NDC, so they bypass the world matrix. Fog stays "off"
+     by asking for zero density: the shader keeps the colour when vFog is 1. */
+  /* The sky tiles are 32px gradients stretched over the screen; linear filtering turns
+     the nearest-neighbour banding back into a smooth ramp. Restored below for terrain. */
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+  mat4 ndc;
+  m4_identity(&ndc);
+  glUniformMatrix4fv(r->u_mvp, 1, GL_FALSE, ndc.m);
+  glUniform1f(r->u_fog_density, 0.0f);
+
   float dayness = sky ? sky->day_visible : 1.0f;
   draw_screen_quad(r, TL_SKY_NIGHT, 0, 0, 1, 1, 1, 1, 1, 1);
   draw_screen_quad(r, TL_SKY_DAY, 0, 0, 1, 1, 1, 1, 1, dayness);
   if (dayness < 0.98f) {
     float star_a = (1.0f - dayness);
-    draw_screen_quad(r, TL_STARS, 0, 0, 1, 1, 1, 1, 1, star_a * star_a);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  draw_screen_quad(r, TL_STARS, 0, 0, 1, 1, 1, 1, 1, star_a * star_a);
   }
   /* sun and moon ride the same arc */
   for (int body = 0; body < 2; ++body) {
@@ -404,6 +420,10 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
   glDepthMask(GL_TRUE);
   glDisable(GL_BLEND);
   glEnable(GL_CULL_FACE);
+  glUniformMatrix4fv(r->u_mvp, 1, GL_FALSE, vp.m);
+  glUniform1f(r->u_fog_density, sky ? sky->fog_density : 0.0f);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glUniform1f(r->u_cut, 0.5f);
   /* Terrain carries no per-vertex tint: sample the uniform tint instead, and make
      sure the disabled aTint attribute can never leak a black generic value in. */
