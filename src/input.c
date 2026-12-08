@@ -260,11 +260,7 @@ bool input_pump(Intent *in) {
         if (e.key.keysym.sym >= SDLK_1 && e.key.keysym.sym <= SDLK_9) {
           in->hotbar_pick = e.key.keysym.sym - SDLK_1;
         } else if (e.key.keysym.sym == SDLK_0) {
-          in->hotbar_pick = 9;
-        } else if (e.key.keysym.sym == SDLK_MINUS) {
-          in->hotbar_pick = 10;
-        } else if (e.key.keysym.sym == SDLK_EQUALS) {
-          in->hotbar_pick = 11;
+          in->hotbar_pick = 9; /* the ten slots, 1..9 then 0 */
         }
         break;
       case SDL_MOUSEBUTTONDOWN:

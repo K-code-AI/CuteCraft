@@ -5,7 +5,7 @@
 #include "input.h"
 #include "world.h"
 
-#define HOTBAR_SLOTS 21 /* nine natural blocks plus the whole colour wheel */
+#define HOTBAR_SLOTS 10 /* a compact bar; the whole library lives in the inventory */
 
 /* The starter palette, shared by a new player and by a save that predates a
  * slot being added. */

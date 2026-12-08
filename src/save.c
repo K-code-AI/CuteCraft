@@ -228,7 +228,10 @@ bool save_write(Game *g, char *msg, int msg_len) {
       (double)g->player.pos.y, (double)g->player.pos.z, (double)g->player.yaw,
       (double)g->player.pitch, g->player.flying ? 1 : 0);
   PUT("hotbar =");
-  for (int i = 0; i < HOTBAR_SLOTS; ++i) PUT(" %s", k_blocks[(Block)g->player.hotbar[i]].name);
+  for (int i = 0; i < HOTBAR_SLOTS; ++i) {
+    Block hb = (Block)g->player.hotbar[i];
+    PUT(" %s", hb == BLK_AIR ? "EMPTY" : k_blocks[hb].name);
+  }
   PUT("\n");
   PUT("select = %d\n", g->player.sel);
 
@@ -289,7 +292,8 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
   double t = 0.28;
   double px = 0, py = -1, pz = 0, yaw = 0.6, pitch = -0.12;
   int flying = 0;
-  int hot[HOTBAR_SLOTS] = {0};
+  int hot[HOTBAR_SLOTS];
+  memset(hot, -1, sizeof(hot)); /* -1: this save says nothing about the slot */
   int sel = 0;
   int nedit = 0;
   bool have_edits = out != NULL;
@@ -351,7 +355,14 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
       char *tok = strtok(val, " ");
       int i = 0;
       while (tok && i < HOTBAR_SLOTS) {
-        hot[i++] = (int)block_by_name(save_block_alias(tok));
+        /* EMPTY is an explicit empty slot; a name that no longer exists still
+         * falls back to the starter palette for that slot. */
+        if (!strcmp(tok, "EMPTY")) {
+          hot[i++] = (int)BLK_AIR;
+        } else {
+          Block b = block_by_name(save_block_alias(tok));
+          hot[i++] = (b != BLK_AIR) ? (int)b : -1;
+        }
         tok = strtok(NULL, " ");
       }
     } else if (!strcmp(key, "select")) {
@@ -396,7 +407,7 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
   /* A save written before a slot existed, or naming a block that has since
    * been renamed away, falls back to the starter palette for that slot. */
   for (int i = 0; i < HOTBAR_SLOTS; ++i)
-    out->hotbar[i] = (hot[i] != (int)BLK_AIR) ? hot[i] : k_hotbar_default[i];
+    out->hotbar[i] = (hot[i] >= 0) ? hot[i] : k_hotbar_default[i];
   out->sel = fox_clampi(sel, 0, HOTBAR_SLOTS - 1);
   out->n_edits = nedit;
   return true;

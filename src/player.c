@@ -23,13 +23,11 @@ static bool box_blocked(const World *w, vec3 p) {
   return false;
 }
 
-/* The starter kit: the natural blocks a build starts from, then the colour
- * wheel in wheel order so the hotbar reads primary, secondary, tertiary. */
+/* The starter kit: the natural blocks a build starts from plus the two colours
+ * every first house needs. The inventory carries the rest of the library. */
 const int k_hotbar_default[HOTBAR_SLOTS] = {
-    BLK_GRASS, BLK_DIRT, BLK_PLANK, BLK_LOG,   BLK_LEAVES, BLK_STONE, BLK_COBBLE,
-    BLK_SLATE, BLK_SAND, BLK_RED,   BLK_YELLOW, BLK_BLUE,   BLK_ORANGE, BLK_GREEN,
-    BLK_VIOLET, BLK_RED_ORANGE, BLK_YELLOW_ORANGE, BLK_YELLOW_GREEN, BLK_BLUE_GREEN,
-    BLK_BLUE_VIOLET, BLK_RED_VIOLET};
+    BLK_GRASS, BLK_DIRT, BLK_PLANK, BLK_LOG,   BLK_LEAVES,
+    BLK_STONE, BLK_COBBLE, BLK_SAND, BLK_RED,  BLK_BLUE};
 
 void player_init(Player *p, const World *w) {
   float sp[3];

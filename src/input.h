@@ -14,7 +14,7 @@ typedef struct {
   float look_x, look_y; /* radians to add this frame */
   bool act[ACT_COUNT];  /* held */
   bool press[ACT_COUNT];/* pressed this frame */
-  int hotbar_pick;      /* 0..11 from number keys, -1 otherwise */
+  int hotbar_pick;      /* 0..9 from number keys, -1 otherwise */
   bool quit;
   bool mouse_captured;
   float dt;

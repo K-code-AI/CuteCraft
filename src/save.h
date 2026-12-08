@@ -10,7 +10,7 @@
  *   name = Fox Hollow
  *   time = 0.342
  *   player = 64.500 24.000 64.500 -1.5708 -0.2094 0
- *   hotbar = GRASS DIRT PLANK LOG LEAVES STONE COBBLE SLATE SAND ORANGE TEAL VIOLET
+ *   hotbar = GRASS DIRT PLANK LOG LEAVES STONE COBBLE SAND RED EMPTY
  *   select = 0
  *   edit = 42 18 63 STONE
  *   ...
