@@ -208,6 +208,14 @@ static void set_quad(Quad *q, const float *x, const float *y, const float *z, co
  * directional shade it is given. */
 static float lit(const BlockInfo *bi, float shade) { return bi->emit ? 1.0f : shade; }
 
+/* A neighbour only hides one of our faces when it fills its whole cell: a
+ * slab or a stair is opaque but leaves half the cell open, so culling a face
+ * that reaches above their half against them left a see-through hole. Full
+ * cells cull everything; partial ones only the lower half they occupy. */
+static bool nb_full_cell(Block nb) {
+  return k_blocks[nb].opaque && k_blocks[nb].shape == SHAPE_FULL;
+}
+
 /* --------------------------------------------------------------- shapes */
 
 static bool mesh_slab(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
@@ -225,7 +233,7 @@ static bool mesh_slab(const World *w, MeshList *dst, int wx, int y, int wz, int 
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
   }
   Block ab = world_get(w, wx, y + 1, wz);
-  if (!k_blocks[ab].opaque && ab != self) {
+  if (!nb_full_cell(ab) && ab != self) {
     float b[6] = {0, 1, SLAB_H, SLAB_H, 0, 1};
     Quad q;
     box_face_quad(&q, FACE_YP, b);
@@ -233,7 +241,7 @@ static bool mesh_slab(const World *w, MeshList *dst, int wx, int y, int wz, int 
   }
   if (y > 0) {
     Block bb = world_get(w, wx, y - 1, wz);
-    if (!k_blocks[bb].opaque) {
+    if (!nb_full_cell(bb)) {
       float b[6] = {0, 1, 0, 0, 0, 1};
       Quad q;
       box_face_quad(&q, FACE_YM, b);
@@ -632,7 +640,9 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
   for (int s = 0; s < 2; ++s) {
     int f = thinZ ? (s ? FACE_ZM : FACE_ZP) : (s ? FACE_XM : FACE_XP);
     Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
-    if (k_blocks[nb].opaque) continue;
+    /* the plate spans the full cell height, so a half-high neighbour leaves
+     * its upper part exposed */
+    if (nb_full_cell(nb)) continue;
     float b[6] = {x0, x1, 0, 1, z0, z1};
     Quad q;
     box_face_quad(&q, f, b);
@@ -642,8 +652,14 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
   for (int s = 0; s < 2; ++s) {
     int f = thinZ ? (s ? FACE_XM : FACE_XP) : (s ? FACE_ZM : FACE_ZP);
     Block nb = world_get(w, wx + face_delta[f][0], y, wz + face_delta[f][2]);
-    if (nb == self || k_blocks[nb].opaque) continue;
+    if (nb == self || nb_full_cell(nb)) continue;
     float b[6] = {x0, x1, 0, 1, z0, z1};
+    /* tuck the cap just inside the plate so it never lands coplanar on a
+     * neighbouring slab's side face */
+    if (f == FACE_XP) b[1] -= 0.006f;
+    else if (f == FACE_XM) b[0] += 0.006f;
+    else if (f == FACE_ZP) b[5] -= 0.006f;
+    else b[4] += 0.006f;
     Quad q;
     box_face_quad(&q, f, b);
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
@@ -653,7 +669,16 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
     int f = s ? FACE_YM : FACE_YP;
     if (f == FACE_YM && y == 0) continue;
     Block nb = world_get(w, wx, y + (s ? -1 : 1), wz);
-    if (nb == self || k_blocks[nb].opaque) continue;
+    if (nb == self) continue;
+    if (f == FACE_YM) {
+      /* the bottom rim sits at the floor of this cell: a slab below ends
+       * half a cell short of it, but a stair top or a pane's own rim lies
+       * exactly on this plane and already draws there */
+      if (nb_full_cell(nb)) continue;
+      if (k_blocks[nb].shape == SHAPE_STAIR || k_blocks[nb].shape == SHAPE_PANE) continue;
+    } else if (k_blocks[nb].opaque) {
+      continue;
+    }
     float b[6] = {x0, x1, s ? 0 : 1, s ? 0 : 1, z0, z1};
     Quad q;
     box_face_quad(&q, f, b);
@@ -701,7 +726,10 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
   {
     float b[6] = {bx0, bx1, SLAB_H, 1.0f, bz0, bz1};
     Block nb = world_get(w, wx + face_delta[rise][0], y, wz + face_delta[rise][2]);
-    if (!k_blocks[nb].opaque) {
+    /* A slab neighbour only reaches halfway up this face, so it must not
+     * cull the raised half; a stair neighbour draws its own step riser on
+     * this plane, so it does. */
+    if (!nb_full_cell(nb) && k_blocks[nb].shape != SHAPE_STAIR) {
       Quad q;
       box_face_quad(&q, rise, b);
       ok &= push_quad(dst, lx, y, lz, &q, bi->tile[rise], lit(bi, face_shade[rise]));
@@ -724,7 +752,11 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
       int f = sides[s];
       if (f == rise || (rise <= FACE_XM) == (f <= FACE_XM)) continue; /* skip rise axis */
       Block lnb = world_get(w, wx + face_delta[f][0], y, wz + face_delta[f][2]);
-      if (k_blocks[lnb].opaque) continue;
+      /* the raised half reaches above a slab neighbour, so only a full cell
+       * or a matching stair (whose raised half lies on this same plane)
+       * hides it */
+      if (nb_full_cell(lnb)) continue;
+      if (k_blocks[lnb].shape == SHAPE_STAIR && world_stair_face(lnb) == rise) continue;
       Quad lq;
       box_face_quad(&lq, f, b);
       ok &= push_quad(dst, lx, y, lz, &lq, bi->tile[f], lit(bi, face_shade[f]));
