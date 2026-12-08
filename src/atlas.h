@@ -117,6 +117,20 @@ typedef enum {
   TL_GLASS_BLUE_GREEN,
   TL_GLASS_BLUE_VIOLET,
   TL_GLASS_RED_VIOLET,
+  /* Vegetation: drawn on transparency, alpha-tested like leaves. */
+  TL_V_GRASS,
+  TL_V_TALL_GRASS,
+  TL_V_FERN,
+  TL_V_BUSH,
+  TL_V_FLOWER_RED,
+  TL_V_FLOWER_YELLOW,
+  TL_V_TALL_FLOWER,
+  TL_V_MUSHROOM_RED,
+  TL_V_MUSHROOM_BROWN,
+  TL_V_SAPLING,
+  TL_V_VINE,
+  TL_V_POT,
+  TL_LEAVES_BIRCH,
   TL_TILE_COUNT
 } AtlasTile;
 

@@ -64,7 +64,8 @@ natural blocks, **all twelve colours of the artist's wheel**, white, black and t
 with concrete versions, and six wood types — oak, birch, spruce, jungle, acacia, dark oak —
 each as log, plank, slab, stair and fence, and clear plus stained glass in every
 colour of the wheel, each also as a pane. Placing a block into water replaces the water,
-which is how you drain a pond.
+which is how you drain a pond. A plants shelf adds grasses, ferns, bushes, flowers,
+mushrooms, wall-clinging vines, leaf blocks and flower pots, none of them solid.
 
 ## Animals
 

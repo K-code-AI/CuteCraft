@@ -187,7 +187,127 @@ static void paint_glass_c(T t, int r, int g, int b, int a) {
     }
 }
 
-static void paint_leaves(T t) {
+/* Vegetation sprites: transparent background, alpha-tested at draw time.
+ * One painter, twelve recipes, all cheap pixel loops. */
+static void paint_veg(T t, int kind) {
+  tfill(t, 0, 0, 0, 0);
+  const int G1 = 78, G2 = 108, G3 = 52; /* dark, mid, light green */
+  switch (kind) {
+  case 0: /* short grass */
+    for (int i = 0; i < 5; ++i) {
+      int x = 5 + i * 6, h = 7 + ((i * 7) % 5);
+      for (int y = ATLAS_TILE - 1; y > ATLAS_TILE - 1 - h; --y)
+        tpx(t, x + ((y & 1) ? 1 : 0), y, G1 + (i & 1) * 20, G2 + (i & 1) * 20, G3, 255);
+    }
+    break;
+  case 1: /* tall grass */
+    for (int i = 0; i < 6; ++i) {
+      int x = 4 + i * 5, h = 14 + ((i * 5) % 8);
+      for (int y = ATLAS_TILE - 1; y > ATLAS_TILE - 1 - h; --y) {
+        int lean = (y < ATLAS_TILE - 1 - h / 2) ? ((i & 1) ? 1 : -1) : 0;
+        tpx(t, fox_clampi(x + lean, 0, 31), y, G1, G2, G3, 255);
+      }
+    }
+    break;
+  case 2: /* fern: three fronds with leaflets */
+    for (int f = 0; f < 3; ++f) {
+      int x = 8 + f * 8;
+      for (int y = ATLAS_TILE - 1; y > 10; --y) {
+        tpx(t, x, y, G1, G2 + 10, G3, 255);
+        if ((y & 1) == 0) {
+          tpx(t, x - 1, y, G2, G2, G3, 255);
+          tpx(t, x + 1, y - 1, G2, G2, G3, 255);
+        }
+      }
+    }
+    break;
+  case 3: /* bush: three leaf clumps with a ragged edge */
+    for (int c = 0; c < 3; ++c) {
+      int cx = 8 + c * 8, cy = (c == 1) ? 16 : 22, r = 6;
+      for (int y = cy - r; y <= cy + r; ++y)
+        for (int x = cx - r; x <= cx + r; ++x) {
+          if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > r * r) continue;
+          if (fox_hashf(x, y, 3, 0x77u) < 0.18f) continue;
+          tpx(t, x, y, c & 1 ? G1 : G2, c & 1 ? G2 : 128, G3, 255);
+        }
+    }
+    break;
+  case 4:
+  case 5: { /* small flowers */
+    int pr = (kind == 4) ? 206 : 236, pg = (kind == 4) ? 44 : 196, pb = (kind == 4) ? 46 : 40;
+    for (int y = 18; y < 31; ++y) tpx(t, 16, y, 74, 130, 56, 255);
+    tpx(t, 14, 24, 74, 130, 56, 255);
+    tpx(t, 18, 22, 74, 130, 56, 255);
+    for (int dy = -2; dy <= 2; ++dy)
+      for (int dx = -2; dx <= 2; ++dx)
+        if (dx * dx + dy * dy <= 5) tpx(t, 16 + dx, 15 + dy, pr, pg, pb, 255);
+    tpx(t, 16, 15, 240, 200, 60, 255);
+    break;
+  }
+  case 6: { /* tall flower */
+    for (int y = 12; y < 31; ++y) tpx(t, 16, y, 74, 130, 56, 255);
+    tpx(t, 14, 20, 74, 130, 56, 255);
+    tpx(t, 15, 21, 74, 130, 56, 255);
+    tpx(t, 18, 24, 74, 130, 56, 255);
+    tpx(t, 17, 25, 74, 130, 56, 255);
+    for (int dy = -3; dy <= 3; ++dy)
+      for (int dx = -3; dx <= 3; ++dx) {
+        int d = dx * dx + dy * dy;
+        if (d > 9) continue;
+        tpx(t, 16 + dx, 9 + dy, d <= 2 ? 240 : 226, d <= 2 ? 200 : 78, d <= 2 ? 60 : 38, 255);
+      }
+    break;
+  }
+  case 7:
+  case 8: { /* mushrooms */
+    int cr = (kind == 7) ? 196 : 146, cg = (kind == 7) ? 48 : 108, cb = (kind == 7) ? 46 : 72;
+    for (int y = 12; y <= 17; ++y) {
+      int w = 3 + (y - 12);
+      for (int x = 16 - w; x <= 16 + w; ++x)
+        if (x >= 0 && x < ATLAS_TILE) tpx(t, x, y, cr, cg, cb, 255);
+    }
+    tpx(t, 11, 14, 240, 236, 228, 255);
+    tpx(t, 19, 15, 240, 236, 228, 255);
+    tpx(t, 16, 12, 240, 236, 228, 255);
+    for (int y = 18; y <= 26; ++y) {
+      tpx(t, 15, y, 224, 214, 196, 255);
+      tpx(t, 16, y, 208, 198, 180, 255);
+    }
+    break;
+  }
+  case 9: /* sapling: a stick with three clumps */
+    for (int y = 20; y < 31; ++y) tpx(t, 16, y, 108, 76, 46, 255);
+    for (int c = 0; c < 3; ++c) {
+      int cx = 10 + c * 6, cy = (c == 1) ? 13 : 17, r = 4;
+      for (int y = cy - r; y <= cy + r; ++y)
+        for (int x = cx - r; x <= cx + r; ++x)
+          if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r)
+            tpx(t, x, y, G1 + 10, G2 + 10, G3, 255);
+    }
+    break;
+  case 10: /* vine: hanging strands with side leaves */
+    for (int s = 0; s < 3; ++s) {
+      int x = 7 + s * 8;
+      for (int y = 0; y < ATLAS_TILE; ++y) {
+        int xx = x + ((y / 4) & 1);
+        tpx(t, xx, y, G1, G2, G3, 255);
+        if ((y & 3) == 1) tpx(t, fox_clampi(xx + ((s & 1) ? 1 : -1), 0, 31), y, G2, 128, G3, 255);
+      }
+    }
+    break;
+  case 11: /* flower pot: filled clay so the box walls read as one pot */
+    for (int y = 0; y < ATLAS_TILE; ++y)
+      for (int x = 0; x < ATLAS_TILE; ++x) {
+        int j = jitter(x, y, t.tile, 10);
+        int shade = (y > 26) ? -26 : 0; /* damp foot ring */
+        tpx(t, x, y, 172 + j + shade, 96 + j + shade, 60 + j / 2 + shade, 255);
+      }
+    for (int x = 0; x < ATLAS_TILE; ++x) tpx(t, x, 0, 148, 82, 50, 255); /* rim line */
+    break;
+  }
+}
+
+static void paint_leaves_c(T t, int r, int g, int b) {
   /* clusters of green blobs with transparent gaps between them */
   tfill(t, 0, 0, 0, 0);
   for (int y = 0; y < ATLAS_TILE; ++y)
@@ -196,10 +316,13 @@ static void paint_leaves(T t) {
       if (n < 0.34f) continue; /* hole */
       int dark = (n < 0.5f) ? -26 : 0;
       int j = jitter(x, y, t.tile, 12);
-      tpx(t, x, y, 58 + j + dark, 132 + j + dark, 52 + j / 2 + dark, 255);
+      tpx(t, x, y, r + j + dark, g + j + dark, b + j / 2 + dark, 255);
     }
-  speckles(t, 16, 78, 156, 64, 2, 29);
+  speckles(t, 16, fox_clampi(r + 20, 0, 255), fox_clampi(g + 20, 0, 255),
+           fox_clampi(b + 12, 0, 255), 2, 29);
 }
+
+static void paint_leaves(T t) { paint_leaves_c(t, 58, 132, 52); }
 
 static void paint_stone(T t) {
   tgrain(t, 136, 136, 142, 12);
@@ -391,6 +514,19 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_COBBLE; paint_cobble(t);
   t.tile = TL_SLATE; paint_slate(t);
   t.tile = TL_SAND; paint_sand(t);
+  t.tile = TL_V_GRASS; paint_veg(t, 0);
+  t.tile = TL_V_TALL_GRASS; paint_veg(t, 1);
+  t.tile = TL_V_FERN; paint_veg(t, 2);
+  t.tile = TL_V_BUSH; paint_veg(t, 3);
+  t.tile = TL_V_FLOWER_RED; paint_veg(t, 4);
+  t.tile = TL_V_FLOWER_YELLOW; paint_veg(t, 5);
+  t.tile = TL_V_TALL_FLOWER; paint_veg(t, 6);
+  t.tile = TL_V_MUSHROOM_RED; paint_veg(t, 7);
+  t.tile = TL_V_MUSHROOM_BROWN; paint_veg(t, 8);
+  t.tile = TL_V_SAPLING; paint_veg(t, 9);
+  t.tile = TL_V_VINE; paint_veg(t, 10);
+  t.tile = TL_V_POT; paint_veg(t, 11);
+  t.tile = TL_LEAVES_BIRCH; paint_leaves_c(t, 122, 168, 84);
   t.tile = TL_WATER; paint_water(t);
   {
     struct { int tile; int r, g, b, a; } gl[15] = {

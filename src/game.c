@@ -668,7 +668,16 @@ static void interact(Game *g, const Intent *in) {
       if (world_inb(w, bx, by, bz)) {
         Block cur = world_get(w, bx, by, bz);
         bool solid = k_blocks[put].solid;
-        if ((cur == BLK_AIR || cur == BLK_WATER) &&
+        /* Ground plants need something solid underneath; vines need a solid
+         * side to hang from. Without this they would float in mid-air. */
+        bool site_ok = true;
+        if (k_blocks[put].place_on == 1) {
+          site_ok = world_solid_at(w, bx, by - 1, bz);
+        } else if (k_blocks[put].place_on == 2) {
+          site_ok = world_solid_at(w, bx + 1, by, bz) || world_solid_at(w, bx - 1, by, bz) ||
+                    world_solid_at(w, bx, by, bz + 1) || world_solid_at(w, bx, by, bz - 1);
+        }
+        if (site_ok && (cur == BLK_AIR || cur == BLK_WATER) &&
             !(solid && place_intersects_player(p, bx, by, bz))) {
           world_set(w, bx, by, bz, put);
           sound_play(&g->snd, SFX_PLACE);

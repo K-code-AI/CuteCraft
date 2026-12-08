@@ -103,6 +103,22 @@ typedef enum {
   BLK_GLASS_BLUE_VIOLET_PANE,
   BLK_GLASS_RED_VIOLET,
   BLK_GLASS_RED_VIOLET_PANE,
+  /* Vegetation: alpha-tested sprites, never solid, some only placeable
+   * against a surface (place_on). */
+  BLK_SHORT_GRASS,
+  BLK_TALL_GRASS,
+  BLK_FERN,
+  BLK_BUSH,
+  BLK_FLOWER_RED,
+  BLK_FLOWER_YELLOW,
+  BLK_TALL_FLOWER,
+  BLK_MUSHROOM_RED,
+  BLK_MUSHROOM_BROWN,
+  BLK_SAPLING,
+  BLK_VINE,
+  BLK_OAK_LEAVES,
+  BLK_BIRCH_LEAVES,
+  BLK_FLOWER_POT,
   BLK_COUNT
 } Block;
 
@@ -133,6 +149,8 @@ enum BlockShape {
   SHAPE_PANE,  /* a thin plate between the connected sides */
   SHAPE_STAIR, /* bottom half plus a raised half on one side */
   SHAPE_FENCE, /* centre post plus rails to the connected sides */
+  SHAPE_VINE,  /* a quad on every solid side face it hangs from */
+  SHAPE_POT,   /* small tapered box resting on the ground */
   SHAPE_COUNT
 };
 
@@ -147,7 +165,7 @@ typedef struct {
   uint8_t shape;    /* BlockShape */
   uint8_t blend;    /* drawn in the glass sub-pass: blended, depth writing */
   uint8_t emit;     /* self-lit decoration: baked at full brightness */
-  uint8_t place_on; /* 1: only placeable on top of a solid block */
+  uint8_t place_on; /* 1: needs solid below; 2: needs a solid side to hang from */
 } BlockInfo;
 
 extern const BlockInfo k_blocks[BLK_COUNT];

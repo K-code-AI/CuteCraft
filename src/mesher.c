@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "mesher.h"
 #include "atlas.h"
 
@@ -264,6 +265,79 @@ static bool mesh_cross(const World *w, MeshList *dst, int wx, int y, int wz, int
   return ok;
 }
 
+/* Vines hang from whichever solid side faces touch them: one quad per
+ * connected wall, double-sided so walking through still shows the strands. */
+static bool mesh_vine(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  int tile = bi->tile[FACE_YP];
+  static const int sides[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
+  for (int si = 0; si < 4; ++si) {
+    int f = sides[si];
+    Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1],
+                         wz + face_delta[f][2]);
+    if (nb == self || !k_blocks[nb].solid) continue;
+    Quad q;
+    float xs[4], ys[4], zs[4];
+    uint8_t su[4], sv[4];
+    for (int k = 0; k < 4; ++k) {
+      xs[k] = (float)corner_pos[f][k][0];
+      ys[k] = (float)corner_pos[f][k][1];
+      zs[k] = (float)corner_pos[f][k][2];
+      su[k] = corner_uv[f][k][0];
+      sv[k] = corner_uv[f][k][1];
+      /* nudge off the host wall so the strands never z-fight with it */
+      xs[k] -= (float)face_delta[f][0] * 0.04f;
+      ys[k] -= (float)face_delta[f][1] * 0.04f;
+      zs[k] -= (float)face_delta[f][2] * 0.04f;
+    }
+    set_quad(&q, xs, ys, zs, su, sv);
+    if (!push_quad_ds(dst, lx, y, lz, &q, tile, 0.9f)) return false;
+  }
+  return true;
+}
+
+/* The pot is a small tapered box on the ground: four slanted walls and a lid.
+ * Double-sided so it reads from any angle without caring about winding. */
+#define POT_R 0.30f /* rim half-width */
+#define POT_B 0.20f /* bottom half-width */
+#define POT_H 0.40f /* height */
+static bool mesh_pot(MeshList *dst, int lx, int y, int lz, Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  int tile = bi->tile[FACE_YP];
+  for (int side = 0; side < 4; ++side) {
+    Quad q;
+    float xs[4], ys[4], zs[4];
+    uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {0, 0, 1, 1};
+    /* rim two, base two, in order around the quad so the walls never twist */
+    float along[4] = {POT_R, -POT_R, -POT_B, POT_B};
+    for (int k = 0; k < 4; ++k) {
+      bool top = k < 2;
+      float a = along[k]; /* along the wall */
+      float dep = top ? POT_R : POT_B; /* depth out of the wall */
+      if (side == 0 || side == 1) { /* walls facing +/-X */
+        xs[k] = 0.5f + (side == 0 ? dep : -dep);
+        zs[k] = 0.5f + a;
+      } else { /* walls facing +/-Z */
+        zs[k] = 0.5f + (side == 2 ? dep : -dep);
+        xs[k] = 0.5f + a;
+      }
+      ys[k] = top ? POT_H : 0.0f;
+    }
+    set_quad(&q, xs, ys, zs, su, sv);
+    if (!push_quad_ds(dst, lx, y, lz, &q, tile, 0.88f)) return false;
+  }
+  /* lid */
+  Quad q;
+  float xs[4] = {0.5f - POT_R, 0.5f - POT_R, 0.5f + POT_R, 0.5f + POT_R};
+  float ys[4] = {POT_H, POT_H, POT_H, POT_H};
+  float zs[4] = {0.5f - POT_R, 0.5f + POT_R, 0.5f + POT_R, 0.5f - POT_R};
+  uint8_t su[4] = {0, 0, 1, 1}, sv[4] = {0, 1, 1, 0};
+  set_quad(&q, xs, ys, zs, su, sv);
+  if (!push_quad_ds(dst, lx, y, lz, &q, tile, 0.95f)) return false;
+  return true;
+}
+
 /* A pane is a thin plate whose plane turns to face the sides it connects to,
  * so a row of panes reads as one wall. Orientation is derived from the
  * neighbours here, never stored. */
@@ -505,6 +579,12 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
             break;
           case SHAPE_FENCE:
             ok = mesh_fence(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_VINE:
+            ok = mesh_vine(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_POT:
+            ok = mesh_pot(dst, lx, y, lz, self);
             break;
           default:
             break;
