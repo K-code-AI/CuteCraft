@@ -30,6 +30,12 @@ typedef struct {
 
 #define MENU_MAX_ITEMS 8
 
+/* Longest whole save-file path. save.c builds "<saves dir>/<name>"; the dir
+ * is kept under 600 bytes and a dirent name is at most NAME_MAX (255), so a
+ * join is at most 599 + 1 + 255 + NUL = 856 bytes. Every buffer holding a
+ * full path is this size so those joins cannot truncate. */
+#define SAVE_PATH_MAX 896
+
 typedef struct {
   MenuItem item[MENU_MAX_ITEMS];
   int n_items;
@@ -85,7 +91,7 @@ typedef struct {
      and every form keeps the same camera and eye height. */
   Species player_species;
   bool model_then_new; /* picker confirm starts a new world, not a continue */
-  char load_pick[700]; /* save file the picker will load; empty = newest save */
+  char load_pick[SAVE_PATH_MAX]; /* save file the picker will load; empty = newest save */
   int model_sel;       /* cursor over the species list */
   /* Shared cursor timers: rep_v walks row lists, rep_h dials values and turns
      the carousel. Tap steps once, holding keeps going after a short delay. */

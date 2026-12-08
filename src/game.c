@@ -469,7 +469,7 @@ static void continue_game_path(Game *g, const char *path) {
 }
 
 static void continue_game(Game *g) {
-  char path[700];
+  char path[SAVE_PATH_MAX];
   if (!save_last_path(path, sizeof(path))) {
     say(g, "NO SAVE");
     return;

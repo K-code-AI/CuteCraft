@@ -530,7 +530,7 @@ int main(int argc, char **argv) {
 
   if (!to_title) {
     if (opt.cont) {
-      char path[700];
+      char path[SAVE_PATH_MAX];
       char msg[96];
       msg[0] = '\0';
       if (save_last_path(path, sizeof(path))) {
@@ -732,7 +732,7 @@ int main(int argc, char **argv) {
         world_set(&game.world, tx, ty, tz, BLK_COBBLE); /* one edit that must survive */
         if (!save_write(&game, m, sizeof(m))) fox_log("TEST FAIL save 3: %s", m);
         else fox_log("TEST re-placed cobble, saved %d edits", world_delta_count(&game.world));
-        char path[700];
+        char path[SAVE_PATH_MAX];
         SaveGame *sg = save_last_path(path, sizeof(path)) ? save_read_path(path, m, sizeof(m))
                                                           : NULL;
         if (!sg) fox_log("TEST FAIL load: %s", m);

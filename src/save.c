@@ -215,7 +215,7 @@ static long newest_in(const char *dir, char *out, int out_len) {
   while ((de = readdir(d)) != NULL) {
     size_t nl = strlen(de->d_name);
     if (nl <= ext || strcmp(de->d_name + nl - ext, SAVE_EXT) != 0) continue;
-    char path[700];
+    char path[SAVE_PATH_MAX];
     snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
     struct stat st;
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
@@ -245,7 +245,7 @@ int save_list(SaveInfo *out, int max) {
   while (n < max && (de = readdir(d)) != NULL) {
     size_t nl = strlen(de->d_name);
     if (nl <= ext || strcmp(de->d_name + nl - ext, SAVE_EXT) != 0) continue;
-    char path[700];
+    char path[SAVE_PATH_MAX];
     snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
     struct stat st;
     if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
@@ -291,7 +291,7 @@ int save_list(SaveInfo *out, int max) {
 }
 
 bool save_exists(void) {
-  char path[700];
+  char path[SAVE_PATH_MAX];
   return save_last_path(path, sizeof(path));
 }
 
@@ -405,7 +405,7 @@ bool save_peek_path(const char *path, WorldPreset *preset_out, uint32_t *seed_ou
 
 bool save_peek(WorldPreset *preset_out, uint32_t *seed_out, int *sx_out, int *sz_out,
                char *name_out, int name_len, char *msg, int msg_len) {
-  char path[700];
+  char path[SAVE_PATH_MAX];
   if (!save_last_path(path, sizeof(path))) {
     if (msg && msg_len) snprintf(msg, msg_len, "No save in %s", cfg_data_dir());
     return false;
@@ -459,7 +459,7 @@ bool save_write(Game *g, char *msg, int msg_len) {
   char dir[600];
   save_dir(dir, sizeof(dir));
   save_ensure_dir(dir);
-  char path[700];
+  char path[SAVE_PATH_MAX];
   save_slot_file(path, sizeof(path), dir, g->world_name);
 
   int n_edits = world_delta_count(&g->world);

@@ -29,7 +29,7 @@ typedef struct SaveGame SaveGame; /* opaque; allocated by save_read_path */
  * PLAYED would load. */
 typedef struct {
   char name[24];
-  char path[700];
+  char path[SAVE_PATH_MAX];
   long mtime;
 } SaveInfo;
 
