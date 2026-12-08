@@ -349,6 +349,10 @@ bool input_pump(Intent *in) {
   in->nav_down = nd && !g_nav_down;
   in->nav_left = nl && !g_nav_left;
   in->nav_right = nr && !g_nav_right;
+  in->hold_up = nu;
+  in->hold_down = nd;
+  in->hold_left = nl;
+  in->hold_right = nr;
   g_nav_up = nu;
   g_nav_down = nd;
   g_nav_left = nl;

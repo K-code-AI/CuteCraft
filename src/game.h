@@ -61,6 +61,9 @@ typedef struct {
   Species player_species;
   bool model_then_new; /* picker confirm starts a new world, not a continue */
   int model_sel;       /* cursor over the species list */
+  int model_dir;       /* carousel direction being held, 0 when idle */
+  float model_hold_t;  /* seconds that direction has been held */
+  float model_rep_t;   /* seconds since the last hold-repeat step */
   char world_name[24]; /* shown on the title, saved in the save file */
   bool help_open; /* overlay on top of pause or play */
   bool confirm_exit;   /* pause menu asks: back to the title, or out of the game */

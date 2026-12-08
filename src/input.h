@@ -22,8 +22,10 @@ typedef struct {
   /* Cursor edges for the menus. The D-pad belongs to the hotbar while playing,
    * so menus read these raw edges instead: dpad or left stick on the pad, arrow
    * keys on the keyboard. nav_up and nav_down are also filled from W/S, which
-   * walk needs and no menu does. */
+   * walk needs and no menu does. The hold_ versions are the raw held state, for
+   * menus that want tap-to-step plus hold-to-scroll (the form carousel). */
   bool nav_up, nav_down, nav_left, nav_right;
+  bool hold_up, hold_down, hold_left, hold_right;
 } Intent;
 
 void input_init(void);

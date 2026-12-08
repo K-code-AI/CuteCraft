@@ -652,11 +652,31 @@ static bool menu_frame(Game *g, const Intent *in) {
       if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) g->state = FOX_TITLE; /* B / Esc back */
       return true;
 
-    case FOX_MODEL:
-      /* carousel: either axis turns the selection */
-      if (in->nav_up || in->nav_left)
-        g->model_sel = (g->model_sel + SPECIES_COUNT - 1) % SPECIES_COUNT;
-      if (in->nav_down || in->nav_right) g->model_sel = (g->model_sel + 1) % SPECIES_COUNT;
+    case FOX_MODEL: {
+      /* Carousel: tap steps one form, holding spins through them. Both axes
+         collapse to one direction per frame, so a diagonal press or a pad that
+         reports dpad and stick at once can no longer skip a form - which is how
+         the deer kept disappearing from the cycle. */
+      int dir = 0;
+      if (in->hold_up || in->hold_left) dir -= 1;
+      if (in->hold_down || in->hold_right) dir += 1;
+      if (dir != 0 && dir != g->model_dir) {
+        g->model_dir = dir;
+        g->model_hold_t = 0.0f;
+        g->model_rep_t = 0.0f;
+        sound_play(&g->snd, SFX_SELECT);
+        g->model_sel = (g->model_sel + dir + SPECIES_COUNT) % SPECIES_COUNT;
+      } else if (dir != 0) {
+        g->model_hold_t += in->dt;
+        g->model_rep_t += in->dt;
+        if (g->model_hold_t >= 0.35f && g->model_rep_t >= 0.13f) {
+          g->model_rep_t = 0.0f;
+          sound_play(&g->snd, SFX_SELECT);
+          g->model_sel = (g->model_sel + dir + SPECIES_COUNT) % SPECIES_COUNT;
+        }
+      } else {
+        g->model_dir = 0;
+      }
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
         sound_play(&g->snd, SFX_SELECT);
         g->player_species = (Species)g->model_sel;
@@ -668,6 +688,7 @@ static bool menu_frame(Game *g, const Intent *in) {
       if (in->press[ACT_SNEAK] || in->press[ACT_MENU])
         g->state = g->model_then_new ? FOX_NEWWORLD : FOX_TITLE;
       return true;
+    }
 
     case FOX_PAUSE:
       if (g->confirm_exit) {

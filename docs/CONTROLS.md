@@ -65,7 +65,8 @@ the d-pad, `A` / `Enter` types it, the last row holds SPACE, DEL and DONE). The 
 stores the name and the title shows it beside the preset and seed. After the world
 config, and after CONTINUE, a form picker passes through: a carousel of the four
 forms with a turning 3D preview of the one selected. Left / right turns the
-selection, `A` puts it on. The form is a session choice - it is never written to
+selection - tap for one form at a time, hold to spin through them - and `A`
+puts it on. The form is a session choice - it is never written to
 the save, and every form keeps the same camera and eye height. In the world,
 `Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP
 and QUIT. QUIT asks whether to return to the title screen or close the game - both save
