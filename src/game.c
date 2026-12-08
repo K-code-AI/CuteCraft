@@ -54,15 +54,30 @@ static void menu_move(Menu *m, int dir) {
 
 /* Rows shared by the title and the NEW WORLD screen. Labels stay static so a
  * menu item can point at one string; dimming comes from `enabled`. */
+/* The LOAD WORLD list, filled when the page opens so a long file list never
+ * costs a disk scan per frame. Newest first; the last row is BACK. */
+static SaveInfo g_lw[SAVE_LIST_MAX];
+static int g_lw_n = 0;
+static int g_lw_row = 0;
+
+static void open_loadw(Game *g) {
+  g_lw_n = save_list(g_lw, SAVE_LIST_MAX);
+  g_lw_row = 0;
+  g->load_pick[0] = '\0';
+  g->state = FOX_LOADW;
+}
+
 static void build_title_menu(Game *g) {
   bool have = save_exists();
   menu_reset(&g->menu);
+  /* Continue sits on top: a returning player's first press should be their own
+   * world again. LOAD WORLD browses the saved ones; NEW WORLD and SETTINGS
+   * follow. Without a save on disk the cursor lands on NEW WORLD. */
+  menu_add(g, "CONTINUE LAST PLAYED", have);
+  menu_add(g, "LOAD WORLD", have);
   menu_add(g, "NEW WORLD", true);
-  /* With a save on disk the cursor lands on CONTINUE: that is what a player who
-   * already has a world came back for. Without one it stays on NEW WORLD. */
-  menu_add(g, "CONTINUE", have);
   menu_add(g, "SETTINGS", true);
-  g->menu.sel = have ? 1 : 0;
+  g->menu.sel = have ? 0 : 2;
 }
 
 static void build_pause_menu(Game *g) {
@@ -211,7 +226,9 @@ static void start_new_world(Game *g) {
   game_enter_world(g);
 }
 
-static void continue_game(Game *g) {
+/* Load one specific save file: peek its header for the preset and seed, rebuild
+ * the terrain, then put the saved edits and player back on top. */
+static void continue_game_path(Game *g, const char *path) {
   SaveGame *sg = (SaveGame *)malloc(save_game_size());
   char msg[96];
   if (!sg) {
@@ -220,7 +237,7 @@ static void continue_game(Game *g) {
   }
   WorldPreset preset = cfg.preset;
   uint32_t seed = cfg.seed;
-  if (!save_peek(&preset, &seed, NULL, 0, msg, sizeof(msg))) {
+  if (!save_peek_path(path, &preset, &seed, NULL, 0, msg, sizeof(msg))) {
     say(g, "%s", msg);
     free(sg);
     return;
@@ -232,7 +249,7 @@ static void continue_game(Game *g) {
   }
   /* Fill the log before anything streams (see rebuild_world). */
   world_edits_suppress(&g->world, true);
-  if (save_load(sg, msg, sizeof(msg))) {
+  if (save_load_path(sg, path, msg, sizeof(msg))) {
     save_apply(g, sg);
   } else {
     say(g, "%s", msg);
@@ -240,6 +257,15 @@ static void continue_game(Game *g) {
   world_edits_suppress(&g->world, false);
   free(sg);
   game_enter_world(g);
+}
+
+static void continue_game(Game *g) {
+  char path[700];
+  if (!save_last_path(path, sizeof(path))) {
+    say(g, "NO SAVE");
+    return;
+  }
+  continue_game_path(g, path);
 }
 
 static void do_save(Game *g) {
@@ -672,18 +698,23 @@ static void kb_frame(Game *g, const Intent *in) {
 }
 
 static void title_activate(Game *g) {
-  if (g->menu.sel == 0) {
-    g->state = FOX_NEWWORLD;
-    return;
+  switch (g->menu.sel) {
+    case 0: /* CONTINUE LAST PLAYED: through the picker, then the newest save */
+      g->load_pick[0] = '\0';
+      g->model_then_new = false;
+      g->model_sel = g->player_species;
+      g->state = FOX_MODEL;
+      return;
+    case 1:
+      open_loadw(g);
+      return;
+    case 2:
+      g->state = FOX_NEWWORLD;
+      return;
+    default:
+      settings_open(g, FOX_TITLE);
+      return;
   }
-  if (g->menu.sel == 2) {
-    settings_open(g, FOX_TITLE);
-    return;
-  }
-  /* CONTINUE passes through the form picker so a reload can wear a new form. */
-  g->model_then_new = false;
-  g->model_sel = g->player_species;
-  g->state = FOX_MODEL;
 }
 
 static void pause_activate(Game *g) {
@@ -740,6 +771,7 @@ static bool menu_frame(Game *g, const Intent *in) {
           sound_play(&g->snd, SFX_SELECT);
           /* the form picker sits between world config and the world itself */
           g->model_then_new = true;
+          g->load_pick[0] = '\0';
           g->model_sel = g->player_species;
           g->state = FOX_MODEL;
         }
@@ -777,11 +809,40 @@ static bool menu_frame(Game *g, const Intent *in) {
         g->player_species = (Species)g->model_sel;
         if (g->model_then_new)
           start_new_world(g);
+        else if (g->load_pick[0])
+          continue_game_path(g, g->load_pick);
         else
           continue_game(g);
       }
       if (in->press[ACT_SNEAK] || in->press[ACT_MENU])
-        g->state = g->model_then_new ? FOX_NEWWORLD : FOX_TITLE;
+        g->state = g->model_then_new ? FOX_NEWWORLD
+                                     : (g->load_pick[0] ? FOX_LOADW : FOX_TITLE);
+      return true;
+    }
+
+    case FOX_LOADW: {
+      /* Rows are the saved worlds plus a BACK row at the bottom. */
+      int rows = g_lw_n + 1;
+      if (in->nav_up) {
+        g_lw_row = (g_lw_row + rows - 1) % rows;
+        sound_play(&g->snd, SFX_MENU);
+      }
+      if (in->nav_down) {
+        g_lw_row = (g_lw_row + 1) % rows;
+        sound_play(&g->snd, SFX_MENU);
+      }
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+        sound_play(&g->snd, SFX_SELECT);
+        if (g_lw_row < g_lw_n) {
+          snprintf(g->load_pick, sizeof(g->load_pick), "%s", g_lw[g_lw_row].path);
+          g->model_then_new = false;
+          g->model_sel = g->player_species;
+          g->state = FOX_MODEL;
+        } else {
+          g->state = FOX_TITLE;
+        }
+      }
+      if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) g->state = FOX_TITLE;
       return true;
     }
 
@@ -964,6 +1025,9 @@ void game_script_model(Game *g) {
 
 /* Open the Settings page over the title; only --test-settings uses it. */
 void game_script_settings(Game *g) { settings_open(g, FOX_TITLE); }
+
+/* Open the LOAD WORLD page over the title; --test-loadw uses it. */
+void game_script_loadw(Game *g) { open_loadw(g); }
 
 /* Open Settings already inside the keybinds sub menu; --test-settings-sub. */
 void game_script_settings_sub(Game *g) {
@@ -1180,6 +1244,36 @@ static void draw_settings(Game *g) {
   hud_text_centered(h, hint, hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 }
 
+/* The LOAD WORLD page: saved worlds newest first, BACK at the bottom. The list
+ * fits the handheld screen without scrolling; if more than eight worlds are
+ * saved, a window keeps the cursor visible. */
+static void draw_loadw(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_rect(h, 0, 0, w, hh, 0.05f, 0.07f, 0.10f, 1.0f);
+  hud_text_centered(h, "LOAD WORLD", hh / 10, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+
+  int rows = g_lw_n + 1;
+  const int vis = 8;
+  int off = rows > vis ? fox_clampi(g_lw_row - vis / 2, 0, rows - vis) : 0;
+  int shown = fox_clampi(rows - off, 0, vis);
+  char buf[96];
+  int top = hh / 2 - (shown * 22) / 2 + 6;
+  for (int i = off; i < off + shown; ++i) {
+    int y = top + (i - off) * 22;
+    if (i == g_lw_n)
+      snprintf(buf, sizeof(buf), "BACK");
+    else
+      snprintf(buf, sizeof(buf), "%s", g_lw[i].name);
+    if (i == g_lw_row) {
+      int rw = hud_text_width(buf, 2) + 24;
+      hud_rect(h, (w - rw) / 2, y - 3, rw, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+    }
+    hud_text_centered(h, buf, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+  }
+  hud_text_centered(h, "UP DOWN SELECT   A CHOOSE   B BACK", hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
+}
+
 static void draw_help(Game *g) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
@@ -1296,12 +1390,13 @@ static const char *k_icon_crouch[] = {"..#..", "..#..", "#####", ".###.", "..#..
 static void draw_hud(Game *g) {
   Hud *h = &g->hud;
   if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_MODEL ||
-      g->state == FOX_SETTINGS || g->state == FOX_LOAD) {
+      g->state == FOX_SETTINGS || g->state == FOX_LOADW || g->state == FOX_LOAD) {
     hud_begin(h, &g->rend, g->screen_w, g->screen_h);
     if (g->state == FOX_TITLE) draw_title(g);
     else if (g->state == FOX_NEWWORLD) draw_newworld(g);
     else if (g->state == FOX_MODEL) draw_model(g);
     else if (g->state == FOX_SETTINGS) draw_settings(g);
+    else if (g->state == FOX_LOADW) draw_loadw(g);
     else hud_text_centered(h, "LOADING...", g->screen_h / 2, 2, 0.9f, 0.9f, 0.9f, 1.0f);
     if (g->help_open) draw_help(g);
     hud_end(h);
@@ -1370,7 +1465,7 @@ static void draw_hud(Game *g) {
 
 void game_draw(Game *g) {
   if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_MODEL ||
-      g->state == FOX_SETTINGS) {
+      g->state == FOX_SETTINGS || g->state == FOX_LOADW) {
     /* No terrain yet: the menu is drawn over a flat clear, one draw call.
        The picker adds a turntable preview between clear and overlay. */
     glClearColor(0.05f, 0.07f, 0.10f, 1.0f);

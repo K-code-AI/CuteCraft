@@ -10,10 +10,12 @@
 #include "cfg.h"
 #include "util.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #define SAVE_MAGIC "cutecraft-save"
 /* 2: the hotbar grew to twenty-one slots and the three colour swatches became
@@ -30,6 +32,10 @@
 /* One slot per edit plus the fixed header lines, used to size the write buffer
  * in a single pass instead of growing it repeatedly. */
 #define SAVE_LINE_ROOM 56
+
+/* Defined below with the reader; the list helpers above need it first. */
+static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, uint32_t *p_seed,
+                       char *p_name, int name_len, int *p_edits, char *msg, int msg_len);
 
 struct SaveGame {
   WorldPreset preset;
@@ -51,13 +57,147 @@ void save_path(char *out, int out_len) {
   snprintf(out, out_len, "%s/%s", cfg_data_dir(), SAVE_NAME);
 }
 
+/* The directory the per-world save files live in. */
+static void save_dir(char *out, int out_len) {
+  snprintf(out, out_len, "%s/saves", cfg_data_dir());
+}
+
+/* Filesystem-safe name for a world: letters, digits, spaces, dash and
+ * underscore survive, everything else becomes an underscore. Two worlds
+ * whose names sanitise to the same string share a file, which is the same
+ * thing that happens when two worlds simply carry the same name. */
+static void save_slot_file(char *out, int out_len, const char *dir, const char *world_name) {
+  char clean[48];
+  int n = 0;
+  for (const char *s = world_name; *s && n < (int)sizeof(clean) - 1; ++s) {
+    char c = *s;
+    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+              c == ' ' || c == '-' || c == '_';
+    clean[n++] = ok ? c : '_';
+  }
+  while (n > 0 && clean[n - 1] == ' ') --n;
+  clean[n] = '\0';
+  if (!clean[0]) snprintf(clean, sizeof(clean), "World");
+  snprintf(out, out_len, "%s/%s.txt", dir, clean);
+}
+
+/* Creates the saves directory; already there is the normal case. */
+static void save_ensure_dir(const char *dir) { mkdir(dir, 0777); }
+
+/* Newest *.txt in dir by modification time: path into out when given. Returns
+ * its mtime, or -1 when the directory is missing or holds no save. */
+static long newest_in(const char *dir, char *out, int out_len) {
+  DIR *d = opendir(dir);
+  if (!d) return -1;
+  long best = -1;
+  struct dirent *de;
+  while ((de = readdir(d)) != NULL) {
+    size_t nl = strlen(de->d_name);
+    if (nl < 5 || strcmp(de->d_name + nl - 4, ".txt") != 0) continue;
+    char path[700];
+    snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+    if (st.st_mtime > best) {
+      best = (long)st.st_mtime;
+      if (out) snprintf(out, out_len, "%s", path);
+    }
+  }
+  closedir(d);
+  return best;
+}
+
+bool save_last_path(char *out, int out_len) {
+  char dir[600];
+  save_dir(dir, sizeof(dir));
+  if (newest_in(dir, out, out_len) >= 0) return true;
+  char legacy[600];
+  save_path(legacy, sizeof(legacy));
+  struct stat st;
+  if (stat(legacy, &st) == 0 && S_ISREG(st.st_mode)) {
+    snprintf(out, out_len, "%s", legacy);
+    return true;
+  }
+  return false;
+}
+
+int save_list(SaveInfo *out, int max) {
+  char dir[600];
+  save_dir(dir, sizeof(dir));
+  DIR *d = opendir(dir);
+  if (!d) return 0;
+  int n = 0;
+  struct dirent *de;
+  while (n < max && (de = readdir(d)) != NULL) {
+    size_t nl = strlen(de->d_name);
+    if (nl < 5 || strcmp(de->d_name + nl - 4, ".txt") != 0) continue;
+    char path[700];
+    snprintf(path, sizeof(path), "%s/%s", dir, de->d_name);
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+    size_t len = 0;
+    void *raw = fox_read_file(path, &len);
+    SaveInfo *e = &out[n];
+    e->mtime = (long)st.st_mtime;
+    snprintf(e->path, sizeof(e->path), "%s", path);
+    e->name[0] = '\0';
+    if (raw) {
+      WorldPreset p;
+      uint32_t sd = 0;
+      char msg[64];
+      save_parse(raw, NULL, &p, &sd, e->name, sizeof(e->name), NULL, msg, sizeof(msg));
+      free(raw);
+    }
+    if (!e->name[0]) { /* fall back to the file stem when the header is bad */
+      size_t keep = nl - 4 < sizeof(e->name) - 1 ? nl - 4 : sizeof(e->name) - 1;
+      memcpy(e->name, de->d_name, keep);
+      e->name[keep] = '\0';
+    }
+    n++;
+  }
+  closedir(d);
+  /* Newest first, insertion sort: the list is tiny and order is the point. */
+  for (int i = 1; i < n; ++i) {
+    SaveInfo key = out[i];
+    int j = i - 1;
+    while (j >= 0 && out[j].mtime < key.mtime) {
+      out[j + 1] = out[j];
+      --j;
+    }
+    out[j + 1] = key;
+  }
+  return n;
+}
+
+void save_migrate(void) {
+  char legacy[600];
+  save_path(legacy, sizeof(legacy));
+  struct stat st;
+  if (stat(legacy, &st) != 0) return; /* nothing to move */
+  char dir[600];
+  save_dir(dir, sizeof(dir));
+  if (newest_in(dir, NULL, 0) >= 0) return; /* already has per-world saves */
+  save_ensure_dir(dir);
+  WorldPreset p;
+  uint32_t sd = 0;
+  char nm[24] = "";
+  save_peek_path(legacy, &p, &sd, nm, sizeof(nm), NULL, 0);
+  char target[700];
+  save_slot_file(target, sizeof(target), dir, nm);
+  if (rename(legacy, target) == 0) fox_log("migrated legacy save to %s", target);
+  else fox_log("could not migrate legacy save: %s", target);
+}
+
 size_t save_game_size(void) { return sizeof(SaveGame); }
 
 /* ------------------------------------------------------------------ writing */
 
 bool save_write(Game *g, char *msg, int msg_len) {
-  char path[600];
-  save_path(path, sizeof(path));
+  char dir[600];
+  save_dir(dir, sizeof(dir));
+  save_ensure_dir(dir);
+  char path[700];
+  save_slot_file(path, sizeof(path), dir, g->world_name);
 
   int n_edits = world_delta_count(&g->world);
   size_t cap = (size_t)(n_edits + 32) * SAVE_LINE_ROOM;
@@ -263,14 +403,12 @@ static bool save_parse(const char *text, SaveGame *out, WorldPreset *p_preset, u
 }
 
 bool save_exists(void) {
-  WorldPreset p;
-  return save_peek(&p, NULL, NULL, 0, NULL, 0);
+  char path[700];
+  return save_last_path(path, sizeof(path));
 }
 
-bool save_peek(WorldPreset *preset_out, uint32_t *seed_out, char *name_out, int name_len,
-               char *msg, int msg_len) {
-  char path[600];
-  save_path(path, sizeof(path));
+bool save_peek_path(const char *path, WorldPreset *preset_out, uint32_t *seed_out,
+                    char *name_out, int name_len, char *msg, int msg_len) {
   size_t len = 0;
   void *raw = fox_read_file(path, &len);
   if (!raw) {
@@ -285,9 +423,17 @@ bool save_peek(WorldPreset *preset_out, uint32_t *seed_out, char *name_out, int 
   return true;
 }
 
-bool save_load(SaveGame *out, char *msg, int msg_len) {
-  char path[600];
-  save_path(path, sizeof(path));
+bool save_peek(WorldPreset *preset_out, uint32_t *seed_out, char *name_out, int name_len,
+               char *msg, int msg_len) {
+  char path[700];
+  if (!save_last_path(path, sizeof(path))) {
+    if (msg && msg_len) snprintf(msg, msg_len, "No save in %s", cfg_data_dir());
+    return false;
+  }
+  return save_peek_path(path, preset_out, seed_out, name_out, name_len, msg, msg_len);
+}
+
+bool save_load_path(SaveGame *out, const char *path, char *msg, int msg_len) {
   size_t len = 0;
   void *raw = fox_read_file(path, &len);
   if (!raw) {
@@ -300,6 +446,15 @@ bool save_load(SaveGame *out, char *msg, int msg_len) {
   fox_log("loaded %s: world %s seed %u, %d edits", path, world_spec(out->preset)->name, out->seed,
           out->n_edits);
   return true;
+}
+
+bool save_load(SaveGame *out, char *msg, int msg_len) {
+  char path[700];
+  if (!save_last_path(path, sizeof(path))) {
+    snprintf(msg, msg_len, "LOAD FAILED: no save");
+    return false;
+  }
+  return save_load_path(out, path, msg, msg_len);
 }
 
 /* ------------------------------------------------------------------- applying */

@@ -17,7 +17,8 @@ typedef enum {
   FOX_MODEL,
   FOX_PLAY,
   FOX_PAUSE,
-  FOX_SETTINGS
+  FOX_SETTINGS,
+  FOX_LOADW
 } GameState;
 
 /* Menu rows: one selectable line in the title or pause menu. */
@@ -68,6 +69,7 @@ typedef struct {
      and every form keeps the same camera and eye height. */
   Species player_species;
   bool model_then_new; /* picker confirm starts a new world, not a continue */
+  char load_pick[700]; /* save file the picker will load; empty = newest save */
   int model_sel;       /* cursor over the species list */
   int model_dir;       /* carousel direction being held, 0 when idle */
   float model_hold_t;  /* seconds that direction has been held */
@@ -124,6 +126,7 @@ void game_script_model(Game *g);
 /* Open the Settings page; only --test-settings uses it. */
 void game_script_settings(Game *g);
 void game_script_settings_sub(Game *g);
+void game_script_loadw(Game *g);
 void game_script_nw_sides_max(Game *g);
 
 #endif /* FOX_GAME_H */

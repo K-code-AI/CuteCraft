@@ -37,6 +37,7 @@ typedef struct {
   bool test_settings; /* open the Settings page so headless shots can see it */
   bool test_settings_sub; /* Settings, already inside the keybinds sub menu */
   bool test_sides;   /* NEW WORLD with the custom sides wound to the maximum */
+  bool test_loadw;   /* open the LOAD WORLD page so headless shots can see it */
   int species;       /* --species N: start in that form, for shots and QA */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
@@ -73,6 +74,7 @@ static void usage(const char *argv0) {
          "  --test-settings        open the Settings page\n"
          "  --test-settings-sub    Settings, inside the keybinds sub menu\n"
          "  --test-sides           NEW WORLD custom sizes at the 512 clamp\n"
+         "  --test-loadw           open the LOAD WORLD page\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
          "  --verbose\n",
@@ -149,6 +151,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-settings")) o->test_settings = true;
     else if (!strcmp(a, "--test-settings-sub")) o->test_settings_sub = true;
     else if (!strcmp(a, "--test-sides")) o->test_sides = true;
+    else if (!strcmp(a, "--test-loadw")) o->test_loadw = true;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
@@ -171,6 +174,7 @@ int main(int argc, char **argv) {
     return ok ? 0 : 1;
   }
   cfg_load(&cfg, cfgpath);
+  save_migrate(); /* fold an old single save into the saves directory */
   if (opt.preset_set) cfg.preset = opt.preset;
   if (opt.seed_set) cfg.seed = opt.seed;
 
@@ -423,6 +427,7 @@ int main(int argc, char **argv) {
     if (opt.test_settings_sub && frame == 2 && game.state == FOX_TITLE)
       game_script_settings_sub(&game);
     if (opt.test_sides && frame == 2 && game.state == FOX_TITLE) game_script_nw_sides_max(&game);
+    if (opt.test_loadw && frame == 2 && game.state == FOX_TITLE) game_script_loadw(&game);
 
     if (game.want_quit) running = false;
 

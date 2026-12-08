@@ -1,6 +1,8 @@
 /* CuteCraft - the save file.
  *
- * One human-readable text file per game, next to cutecraft.cfg:
+ * One human-readable text file per saved world, in a saves directory next to
+ * cutecraft.cfg, named after the world (an old single cutecraft-save.txt is
+ * moved there on first run). The format:
  *
  *   cutecraft-save 1
  *   world = medium
@@ -27,11 +29,40 @@
 
 typedef struct SaveGame SaveGame; /* opaque; allocated by the caller once */
 
+/* One entry of the saved-worlds list: the world's display name and the file
+ * it lives in. The list is newest first, so the head is what CONTINUE LAST
+ * PLAYED would load. */
+typedef struct {
+  char name[24];
+  char path[700];
+  long mtime;
+} SaveInfo;
+
+/* Most entries save_list will hand back. */
+#define SAVE_LIST_MAX 16
+
 /* Size of the one allocation save_load needs. Fixed, so no growth per frame. */
 size_t save_game_size(void);
 
-/* Path of the save file inside the configured data directory. */
+/* Path of the legacy single save file, kept for migration. */
 void save_path(char *out, int out_len);
+
+/* Moves a legacy cutecraft-save.txt into the saves directory under the name
+ * in its header, so an old save shows up in Load World. Does nothing when
+ * there is nothing to move; safe to call every boot. */
+void save_migrate(void);
+
+/* Path of the newest save (the saves directory, or the legacy file until it
+ * is migrated). False when there is no save at all. */
+bool save_last_path(char *out, int out_len);
+
+/* Fills out with up to max saves, newest first; returns how many. */
+int save_list(SaveInfo *out, int max);
+
+/* The header and the whole file of one specific save. */
+bool save_peek_path(const char *path, WorldPreset *preset_out, uint32_t *seed_out,
+                    char *name_out, int name_len, char *msg, int msg_len);
+bool save_load_path(SaveGame *out, const char *path, char *msg, int msg_len);
 
 /* Reads only the header - enough for the title screen to offer CONTINUE with
  * the right preset. Returns false with a message when there is no usable save. */
