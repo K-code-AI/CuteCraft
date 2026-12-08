@@ -46,8 +46,8 @@ typedef struct {
   int row;          /* cursor over NAME / SIZE / [SIDES / HEIGHT] / SEED / ANIMALS */
 } NewWorldUI;
 
-/* Virtual keyboard state. The NEW WORLD name field and the inventory search
- * box both ride on it, so the keyboard lives in exactly one place. */
+/* Virtual keyboard state. The NEW WORLD name field rides on it, so the
+ * keyboard lives in exactly one place. */
 typedef struct {
   char text[40];
   int r, c;
@@ -117,11 +117,10 @@ typedef struct {
   bool set_sub;       /* true while the keybind sub menu is open */
   GameState set_return;
 
-  /* Inventory screen cursor: row over the tabs, search line, block grid and
-     hotbar row; the hotbar slot staged as the source of a swap (-1 when none
-     is staged); the category tab (0 = ALL) and the search keyboard. */
+  /* Inventory screen cursor: row over the tabs, block grid and hotbar row;
+     the hotbar slot staged as the source of a swap (-1 when none is staged);
+     the category tab (0 = ALL). */
   int inv_row, inv_col, inv_top, inv_pick, inv_tab;
-  Kb inv_kb;
   Kb nw_kb;
 
   char status[96];

@@ -34,6 +34,10 @@ static bool g_nav_up, g_nav_down, g_nav_left, g_nav_right;
  * capture "the button just pressed" the same way for mapped and raw pads. */
 static bool g_btn_held[15];
 
+/* Last frame's held state for the two triggers, so the inventory gets a clean
+ * L2 / R2 press edge rather than a held axis. */
+static bool g_trig_l_held, g_trig_r_held;
+
 /* logical SDL_GameControllerButton -> button number on a plain evdev pad, which is
  * the order the kernel hands out: A B X Y, LB RB LT RT, Back Start L3 R3, dpad. */
 static const int k_raw_btn[15] = {
@@ -300,7 +304,14 @@ bool input_pump(Intent *in) {
   if (mouse_button(SDL_BUTTON_LMASK)) set_down(in, ACT_BREAK);
   if (mouse_button(SDL_BUTTON_RMASK)) set_down(in, ACT_PLACE);
   if (mouse_button(SDL_BUTTON_MIDDLE)) set_down(in, ACT_PICK);
-  if (pad_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.5f) set_down(in, ACT_PICK);
+  bool tl = pad_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.5f;
+  bool tr = pad_axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 0.5f;
+  if (tl) set_down(in, ACT_PICK);
+  /* L2 / R2 press edges for the inventory category tabs */
+  in->trig_l_press = tl && !g_trig_l_held;
+  in->trig_r_press = tr && !g_trig_r_held;
+  g_trig_l_held = tl;
+  g_trig_r_held = tr;
   resolve_edges(in);
 
   /* --- analog --- */

@@ -19,6 +19,9 @@ typedef struct {
   bool mouse_captured;
   float dt;
 
+  /* L2 / R2 press edges: the inventory reads these to cycle category tabs. */
+  bool trig_l_press, trig_r_press;
+
   /* Cursor edges for the menus. The D-pad belongs to the hotbar while playing,
    * so menus read these raw edges instead: dpad or left stick on the pad, arrow
    * keys on the keyboard. nav_up and nav_down are also filled from W/S, which

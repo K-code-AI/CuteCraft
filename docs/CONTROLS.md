@@ -29,9 +29,10 @@ or shut instead of placing a block, and breaking one half of a door takes the ot
 with it.
 
 The hotbar holds ten slots. Everything else lives in the inventory, opened with `I` (or
-whatever you bind INVENTORY to on the pad): category tabs across the top, a search box
-over the same on-screen keyboard as the world name, and the hotbar as one extra row so
-the D-pad can assign a block to a slot or swap two slots without a mouse.
+whatever you bind INVENTORY to on the pad): category tabs across the top and the hotbar
+as one extra row, so the D-pad can assign a block to a slot or swap two slots without a
+mouse. On the pad, L1 and R1 step the selected hotbar slot and L2 and R2 flip through the
+category tabs; `A` assigns or swaps and `B` closes.
 
 Looking around is the right stick on the pad and the mouse on desktop, once the mouse is
 grabbed with `Tab` or a left click. D-pad left and right are the hotbar by default; set

@@ -59,7 +59,7 @@ most one chunk per frame.
 
 ## Blocks
 
-The block library feeds a searchable, tabbed inventory that fills the 10-slot hotbar: nine
+The block library feeds a tabbed inventory that fills the 10-slot hotbar: nine
 natural blocks, **all twelve colours of the artist's wheel**, white, black and two greys
 with concrete versions, and six wood types — oak, birch, spruce, jungle, acacia, dark oak —
 each as log, plank, slab, stair and fence, and clear plus stained glass in every

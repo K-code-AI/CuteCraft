@@ -210,7 +210,7 @@ Decisions taken for this workstream:
   Pillars, columns, walls and roof blocks are full cubes with their own painted tiles.
 - **The block table stays the single source of truth.** `BlockInfo` grows `category`,
   `shape`, `blend` (transparent pass), `emit` (self-lit) and `place_on` (ground rule);
-  the inventory, categories and search populate themselves from the table, so adding a
+  the inventory and categories populate themselves from the table, so adding a
   block never touches UI code.
 
 Phases:

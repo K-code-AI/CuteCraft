@@ -41,7 +41,6 @@ typedef struct {
   bool test_loadw;   /* open the LOAD WORLD page so headless shots can see it */
   bool test_inv;     /* open the inventory screen so headless shots can see it */
   int test_inv_tab;    /* --test-inv-tab N: open on category tab N */
-  char test_inv_search[40]; /* --test-inv-search TEXT: prefill the search box */
   bool test_wood;         /* --test-wood: build the six-wood showcase near spawn */
   bool test_glass;        /* --test-glass: build the glass and pane showcase near spawn */
   bool test_veg;          /* --test-veg: build the vegetation showcase near spawn */
@@ -89,7 +88,6 @@ static void usage(const char *argv0) {
          "  --test-loadw           open the LOAD WORLD page\n"
          "  --test-inv             open the inventory screen (in a world)\n"
          "  --test-inv-tab N       inventory, on category tab N\n"
-         "  --test-inv-search TXT  inventory, search box prefilled\n"
          "  --test-wood            build a six-wood showcase near spawn\n"
          "  --test-glass           build a glass and pane showcase near spawn\n"
          "  --test-veg             build a vegetation showcase near spawn\n"
@@ -185,8 +183,6 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-build")) o->test_build = true;
     else if (!strcmp(a, "--test-swing")) o->test_swing = true;
     else if (!strcmp(a, "--test-deco")) o->test_deco = true;
-    else if (!strcmp(a, "--test-inv-search") && nxt)
-      snprintf(o->test_inv_search, sizeof(o->test_inv_search), "%s", nxt), i++;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
@@ -688,7 +684,6 @@ int main(int argc, char **argv) {
     if (opt.test_inv && frame == 2 && game.state == FOX_PLAY) {
       game_script_inv(&game);
       if (opt.test_inv_tab > 0) game.inv_tab = fox_clampi(opt.test_inv_tab, 0, CAT_COUNT);
-      if (opt.test_inv_search[0]) snprintf(game.inv_kb.text, sizeof(game.inv_kb.text), "%s", opt.test_inv_search);
     }
     if (opt.test_wood && frame == 2 && game.state == FOX_PLAY) build_wood_demo(&game);
     if (opt.test_glass && frame == 2 && game.state == FOX_PLAY) build_glass_demo(&game);

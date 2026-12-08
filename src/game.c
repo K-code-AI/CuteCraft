@@ -1408,7 +1408,7 @@ static void draw_title(Game *g) {
 
 /* The keyboard: letter rows as centred tokens with the cursor token lit,
  * words (SPACE / DEL / DONE) on the last row. Used by the NEW WORLD name
- * field and by the inventory search box. */
+ * field. */
 static void draw_keyboard(Game *g, const Kb *k) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
@@ -1593,12 +1593,13 @@ static void draw_loadw(Game *g) {
 
 /* ---------------------------------------------------------------- inventory */
 /* The block library screen. The grid is every block except air, in table
- * order, narrowed by a category tab and an optional search text, with the
- * hotbar as one extra cursor row so the cursor can reach both: confirming on
- * a grid cell writes the block into the selected hotbar slot, confirming on a
- * hotbar slot stages it and a second confirm swaps the two. Nothing here needs
- * to know which blocks exist - adding a row to k_blocks grows the grid on its
- * own, and the tab it belongs to comes from its BlockInfo category. */
+ * order, narrowed by a category tab, with the hotbar as one extra cursor row
+ * so the cursor can reach both: confirming on a grid cell writes the block
+ * into the selected hotbar slot, confirming on a hotbar slot stages it and a
+ * second confirm swaps the two. On the pad L1/R1 move the selected hotbar
+ * slot and L2/R2 cycle the category tabs. Nothing here needs to know which
+ * blocks exist - adding a row to k_blocks grows the grid on its own, and the
+ * tab it belongs to comes from its BlockInfo category. */
 #define INV_COLS 10
 #define INV_CELL 40
 #define INV_ROWS 7
@@ -1607,14 +1608,12 @@ static const char *const k_inv_tabs[CAT_COUNT + 1] = {
     "ALL", "NATURE", "COLOR", "WOOD", "STONE", "GLASS", "PLANTS", "LIGHT", "BUILD"};
 
 /* The filtered list: every block except air, in table order, narrowed by the
- * active tab and the search text. Frame logic and drawing both read it, so
- * cursor and tiles can never disagree about what is on screen. */
+ * active tab. Frame logic and drawing both read it, so cursor and tiles can
+ * never disagree about what is on screen. */
 static int inv_fill(const Game *g, int *out) {
   int n = 0;
-  const char *q = g->inv_kb.text;
   for (int b = 1; b < BLK_COUNT; ++b) {
     if (g->inv_tab > 0 && k_blocks[b].category != (uint8_t)(g->inv_tab - 1)) continue;
-    if (q[0] && !strstr(k_blocks[b].name, q)) continue;
     out[n++] = b;
   }
   return n;
@@ -1622,12 +1621,10 @@ static int inv_fill(const Game *g, int *out) {
 
 static int inv_grid_rows(int n) { return (n + INV_COLS - 1) / INV_COLS; }
 
-/* How many columns a cursor row has: tabs, the search line, a grid row or the
-   hotbar. */
+/* How many columns a cursor row has: tabs, a grid row or the hotbar. */
 static int inv_col_max(const Game *g, int row, int n, int grid_rows) {
   if (row == 0) return CAT_COUNT + 1;
-  if (row == 1) return 1;
-  if (row < 2 + grid_rows) return fox_min(INV_COLS, n - (row - 2) * INV_COLS);
+  if (row < 1 + grid_rows) return fox_min(INV_COLS, n - (row - 1) * INV_COLS);
   return HOTBAR_SLOTS;
 }
 
@@ -1638,18 +1635,11 @@ static void inv_open(Game *g) {
   g->inv_top = 0;
   g->inv_pick = -1;
   g->inv_tab = 0;
-  g->inv_kb.open = false;
-  g->inv_kb.text[0] = '\0';
-  g->inv_kb.r = g->inv_kb.c = 0;
 }
 
 void game_script_inv(Game *g) { inv_open(g); }
 
 static void inv_frame(Game *g, const Intent *in) {
-  if (g->inv_kb.open) {
-    kb_frame(g, &g->inv_kb, in);
-    return;
-  }
   if (in->press[ACT_MENU] || in->press[ACT_SNEAK] || in->press[ACT_INVENTORY]) {
     sound_play(&g->snd, SFX_SELECT);
     g->state = FOX_PLAY;
@@ -1658,7 +1648,29 @@ static void inv_frame(Game *g, const Intent *in) {
   int list[BLK_COUNT];
   int n = inv_fill(g, list);
   int grid_rows = inv_grid_rows(n);
-  int rows = 2 + grid_rows + 1;
+  int rows = 1 + grid_rows + 1;
+
+  /* L1 / R1 step the selected hotbar slot, L2 / R2 cycle the category tabs */
+  if (in->press[ACT_PLACE]) {
+    g->player.sel = (g->player.sel + HOTBAR_SLOTS - 1) % HOTBAR_SLOTS;
+    sound_play(&g->snd, SFX_SELECT);
+    say(g, "SLOT %d", g->player.sel + 1);
+  }
+  if (in->press[ACT_BREAK]) {
+    g->player.sel = (g->player.sel + 1) % HOTBAR_SLOTS;
+    sound_play(&g->snd, SFX_SELECT);
+    say(g, "SLOT %d", g->player.sel + 1);
+  }
+  if (in->trig_l_press) {
+    g->inv_tab = (g->inv_tab + CAT_COUNT) % (CAT_COUNT + 1);
+    g->inv_top = 0;
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if (in->trig_r_press) {
+    g->inv_tab = (g->inv_tab + 1) % (CAT_COUNT + 1);
+    g->inv_top = 0;
+    sound_play(&g->snd, SFX_MENU);
+  }
 
   if (in->hotbar_pick >= 0) {
     g->player.sel = in->hotbar_pick;
@@ -1677,34 +1689,30 @@ static void inv_frame(Game *g, const Intent *in) {
       /* the tab row owns left / right: pick the category, land in the grid */
       g->inv_tab = fox_clampi(g->inv_tab + h, 0, CAT_COUNT);
       g->inv_top = 0;
-      g->inv_row = fox_clampi(2, 0, rows - 1); /* first grid row, hotbar if empty */
+      g->inv_row = fox_clampi(1, 0, rows - 1); /* first grid row, hotbar if empty */
       g->inv_col = 0;
       sound_play(&g->snd, SFX_MENU);
-    } else if (g->inv_row > 1) {
+    } else if (g->inv_row > 0) {
       g->inv_col = fox_clampi(g->inv_col + h, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
     }
   }
   /* keep the grid cursor inside the visible window */
-  if (g->inv_row >= 2 && g->inv_row < 2 + grid_rows) {
-    int gr = g->inv_row - 2;
+  if (g->inv_row >= 1 && g->inv_row < 1 + grid_rows) {
+    int gr = g->inv_row - 1;
     if (gr < g->inv_top) g->inv_top = gr;
     if (gr >= g->inv_top + INV_ROWS) g->inv_top = gr - INV_ROWS + 1;
     g->inv_top = fox_clampi(g->inv_top, 0, fox_maxi(0, grid_rows - INV_ROWS));
   }
 
-  if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
-    if (g->inv_row == 1) {
-      g->inv_kb.open = true;
-      g->inv_kb.r = g->inv_kb.c = 0;
-      sound_play(&g->snd, SFX_SELECT);
-    } else if (g->inv_row >= 2 && g->inv_row < 2 + grid_rows) {
-      int idx = (g->inv_row - 2) * INV_COLS + g->inv_col;
+  if (in->press[ACT_JUMP]) {
+    if (g->inv_row >= 1 && g->inv_row < 1 + grid_rows) {
+      int idx = (g->inv_row - 1) * INV_COLS + g->inv_col;
       if (idx < n) {
         g->player.hotbar[g->player.sel] = list[idx];
         sound_play(&g->snd, SFX_SELECT);
         say(g, "%s -> SLOT %d", k_blocks[list[idx]].name, g->player.sel + 1);
       }
-    } else if (g->inv_row >= 2 + grid_rows) {
+    } else if (g->inv_row >= 1 + grid_rows) {
       int slot = g->inv_col;
       if (slot >= HOTBAR_SLOTS) return;
       if (g->inv_pick < 0) {
@@ -1734,14 +1742,14 @@ static void draw_inv(Game *g) {
   int list[BLK_COUNT];
   int n = inv_fill(g, list);
   int grid_rows = inv_grid_rows(n);
-  int rows = 2 + grid_rows + 1;
-  /* the list can shrink under the cursor (tab or search changed): pull it in */
+  int rows = 1 + grid_rows + 1;
+  /* the list can shrink under the cursor (tab changed): pull it in */
   g->inv_row = fox_clampi(g->inv_row, 0, rows - 1);
   g->inv_col = fox_clampi(g->inv_col, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
 
   int gw = INV_COLS * INV_CELL;
   int x0 = (w - gw) / 2;
-  int panel_h = 16 + 18 + 18 + INV_ROWS * INV_CELL + 12 + INV_CELL + 16 + 12;
+  int panel_h = 16 + 18 + INV_ROWS * INV_CELL + 12 + INV_CELL + 16 + 12;
   int py = (hh - panel_h) / 2;
   hud_rect(h, x0 - 12, py, gw + 24, panel_h, 0.10f, 0.11f, 0.14f, 0.95f);
   hud_frame_rect(h, x0 - 12, py, gw + 24, panel_h, 2, 0.35f, 0.33f, 0.40f, 1.0f);
@@ -1762,21 +1770,15 @@ static void draw_inv(Game *g) {
     tx += tw + 4;
   }
 
-  /* search line: the keyboard opens over it; the filter applies as you type */
-  int sy = py + 52;
-  char sb[64];
-  snprintf(sb, sizeof(sb), "SEARCH: %s", g->inv_kb.text);
-  hud_text(h, sb, x0, sy, 1, 0.7f, 0.72f, 0.78f, 1.0f);
-  if (g->inv_row == 1)
-    hud_text(h, "_", x0 + hud_text_width(sb, 1) + 2, sy, 1, 1.0f, 0.85f, 0.45f, 1.0f);
+  /* page indicator sits beside the title; the grid starts right under the tabs */
   if (grid_rows > INV_ROWS) {
     char pg[48];
     snprintf(pg, sizeof(pg), "%d-%d/%d", g->inv_top + 1, fox_min(g->inv_top + INV_ROWS, grid_rows),
              grid_rows);
-    hud_text(h, pg, x0 + gw - 40, sy, 1, 0.7f, 0.72f, 0.78f, 1.0f);
+    hud_text(h, pg, x0 + gw - 46, py + 14, 1, 0.7f, 0.72f, 0.78f, 1.0f);
   }
 
-  int gy = py + 66;
+  int gy = py + 52;
   for (int r = 0; r < INV_ROWS; ++r) {
     int gr = g->inv_top + r;
     if (gr >= grid_rows) break;
@@ -1787,7 +1789,7 @@ static void draw_inv(Game *g) {
       hud_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 0.18f, 0.17f, 0.20f, 0.92f);
       hud_tile(h, k_blocks[list[idx]].tile[FACE_YP], x + 5, y + 5, INV_CELL - 10, INV_CELL - 10,
                1.0f);
-      if (g->inv_row == gr + 2 && g->inv_col == c)
+      if (g->inv_row == gr + 1 && g->inv_col == c)
         hud_frame_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 2, 1.0f, 0.85f, 0.45f, 1.0f);
     }
   }
@@ -1814,15 +1816,13 @@ static void draw_inv(Game *g) {
   /* name of the cell under the cursor, so the grid is readable at a glance */
   char nm[48];
   nm[0] = '\0';
-  if (g->inv_row >= 2 && g->inv_row < 2 + grid_rows) {
-    int idx = (g->inv_row - 2) * INV_COLS + g->inv_col;
+  if (g->inv_row >= 1 && g->inv_row < 1 + grid_rows) {
+    int idx = (g->inv_row - 1) * INV_COLS + g->inv_col;
     if (idx < n) snprintf(nm, sizeof(nm), "%s", k_blocks[list[idx]].name);
   }
   if (nm[0]) hud_text_centered(h, nm, hy + slot + 4, 1, 1.0f, 0.92f, 0.7f, 0.95f);
-  hud_text_centered(h, "DPAD MOVE   A ASSIGN / SWAP / TYPE   1-0 SLOT   B CLOSE", hh - 24, 1,
-                    0.62f, 0.66f, 0.7f, 1.0f);
-
-  if (g->inv_kb.open) draw_keyboard(g, &g->inv_kb);
+  hud_text_centered(h, "DPAD MOVE   A ASSIGN / SWAP   L1 R1 SLOT   L2 R2 TAB   B CLOSE", hh - 24,
+                    1, 0.62f, 0.66f, 0.7f, 1.0f);
 }
 
 static void draw_help(Game *g) {
