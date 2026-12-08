@@ -88,7 +88,7 @@ FleePolicy flee_by_name(const char *name, FleePolicy fallback) {
 
 static const char *const k_action_names[ACT_COUNT] = {
     "jump", "sneak", "break", "place", "fly", "view", "prev", "next", "menu", "help",
-    "inventory", "quit",
+    "inventory", "pick", "quit",
 };
 
 const char *action_name(Action a) {

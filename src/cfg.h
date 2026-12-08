@@ -88,6 +88,7 @@ typedef enum {
   ACT_MENU,      /* pause + save */
   ACT_HELP,
   ACT_INVENTORY, /* creative: the block library screen */
+  ACT_PICK,    /* copy the aimed block into the held slot */
   ACT_QUIT,
   ACT_COUNT
 } Action;

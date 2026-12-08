@@ -674,6 +674,17 @@ static void interact(Game *g, const Intent *in) {
   if (in->press[ACT_PREV]) p->sel = (p->sel + HOTBAR_SLOTS - 1) % HOTBAR_SLOTS;
   if (in->hotbar_pick >= 0 && in->hotbar_pick < HOTBAR_SLOTS) p->sel = in->hotbar_pick;
 
+  if (in->press[ACT_PICK] && p->has_target && p->target != BLK_AIR &&
+      p->target != BLK_WATER) {
+    /* pick block: the aimed block goes to the held slot, or selects the
+     * slot that already holds it */
+    int found = -1;
+    for (int i = 0; i < HOTBAR_SLOTS; ++i)
+      if ((Block)p->hotbar[i] == p->target) { found = i; break; }
+    if (found >= 0) p->sel = found;
+    else p->hotbar[p->sel] = p->target;
+    return;
+  }
   if (in->act[ACT_BREAK] && p->act_cooldown <= 0.0f) {
     if (p->has_target && p->target != BLK_WATER) {
       Block b = p->target;

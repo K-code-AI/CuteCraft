@@ -299,6 +299,8 @@ bool input_pump(Intent *in) {
   }
   if (mouse_button(SDL_BUTTON_LMASK)) set_down(in, ACT_BREAK);
   if (mouse_button(SDL_BUTTON_RMASK)) set_down(in, ACT_PLACE);
+  if (mouse_button(SDL_BUTTON_MIDDLE)) set_down(in, ACT_PICK);
+  if (pad_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.5f) set_down(in, ACT_PICK);
   resolve_edges(in);
 
   /* --- analog --- */
