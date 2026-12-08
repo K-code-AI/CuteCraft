@@ -49,6 +49,8 @@ static const AnimalKind k_kind[SPECIES_COUNT] = {
     {/* turtle   */ 0.7f, 1.6f, 2.4f, 0.30f, 0.90f, 1.10f},
     {/* panda    */ 1.5f, 3.8f, 2.0f, 0.90f, 0.95f, 1.15f},
     {/* axolotl  */ 0.8f, 2.2f, 3.0f, 0.00f, 0.70f, 0.95f},
+    {/* tiger    */ 2.4f, 6.4f, 2.2f, 0.20f, 0.95f, 1.15f},
+    {/* w.tiger  */ 2.4f, 6.4f, 2.2f, 0.20f, 0.95f, 1.15f},
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -79,6 +81,8 @@ static float kind_height(Species s) {
     case SPECIES_BOAR: return 0.68f;
     case SPECIES_WOLF: return 0.78f;
     case SPECIES_PANDA: return 0.75f;
+    case SPECIES_TIGER: return 0.85f;
+    case SPECIES_WHITE_TIGER: return 0.85f;
     case SPECIES_DUCK: return 0.55f;
     case SPECIES_EAGLE: return 0.62f;
     default: return 0.52f;
@@ -92,6 +96,8 @@ static float kind_hw(Species s) {
     case SPECIES_BOAR: return 0.20f;
     case SPECIES_WOLF: return 0.20f;
     case SPECIES_PANDA: return 0.22f;
+    case SPECIES_TIGER: return 0.22f;
+    case SPECIES_WHITE_TIGER: return 0.22f;
     default: return 0.16f;
   }
 }
@@ -189,7 +195,7 @@ static bool ground_is_grassy(Block b) {
 
 /* Draw order inside the batch follows the atlas rows, so a mixed herd costs
  * fewer texture switches than one animal per species. */
-static const Species k_species_bag[23] = {
+static const Species k_species_bag[25] = {
     SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT,
     SPECIES_CHICKEN, SPECIES_CHICKEN, SPECIES_CHICKEN,
     SPECIES_FOX, SPECIES_FOX,
@@ -197,6 +203,7 @@ static const Species k_species_bag[23] = {
     SPECIES_BOAR, SPECIES_BOAR, SPECIES_WOLF, SPECIES_PANDA,
     SPECIES_DUCK, SPECIES_DUCK, SPECIES_EAGLE,
     SPECIES_FISH, SPECIES_FISH, SPECIES_TURTLE, SPECIES_AXOLOTL,
+    SPECIES_TIGER, SPECIES_WHITE_TIGER,
 };
 #define A_BAG_SIZE ((int)(sizeof(k_species_bag) / sizeof(k_species_bag[0])))
 

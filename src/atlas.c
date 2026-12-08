@@ -753,11 +753,29 @@ static void disc(T t, float cx, float cy, float rad, int r, int g, int b, float 
 }
 
 static void paint_eye(T t) {
-  /* White of the eye with one pupil. The pupil goes dead centre rather than off to
-     one corner like a real eye has it: the box it lands on is seen from every
-     angle as the creature wanders, and an off-centre pupil reads as crossed. */
-  tgrain(t, 236, 234, 232, 4);
-  disc(t, 16.0f, 16.0f, 7.0f, 18, 14, 20, 2.5f);
+  /* Sclera, soft rim, wide dark iris and one catchlight. The iris fills most
+     of the tile so the bead reads as an eye from every angle, and the glint
+     offset up-left gives it a wet shine instead of a flat dot. */
+  tgrain(t, 238, 236, 232, 4);
+  disc(t, 16.0f, 16.0f, 8.6f, 74, 58, 52, 1.5f);
+  disc(t, 16.0f, 16.0f, 7.0f, 34, 28, 26, 2.0f);
+  disc(t, 13.6f, 13.2f, 2.1f, 250, 250, 248, 1.2f);
+}
+
+/* Tiger coats: a fur base crossed by wavy vertical stripes. The white variant
+ * reuses the same painter with a pale base and grey stripes. */
+static void paint_stripes(T t, int r, int g, int b, int sr, int sg, int sb) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int strand = (((x + (y / 4) * 2) * 5 + y) % 7 == 0) ? -14 : 0;
+      int n = jitter(x, y, t.tile, 9);
+      float wave = sinf(y * 0.55f + (float)x * 0.28f) * 1.6f;
+      int sx = x + (int)wave;
+      if ((sx % 9) < 3)
+        tpx(t, x, y, sr + n / 2, sg + n / 2, sb + n / 2, 255);
+      else
+        tpx(t, x, y, r + n + strand, g + n + strand, b + n + strand, 255);
+    }
 }
 
 static void paint_sun(T t) {
@@ -943,6 +961,8 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_EYE; paint_eye(t);
   t.tile = TL_BOAR_BROWN; paint_fur(t, 96, 66, 44, 7);
   t.tile = TL_WOLF_GRAY; paint_fur(t, 118, 118, 124, 7);
+  t.tile = TL_TIGER_COAT; paint_stripes(t, 216, 120, 40, 36, 30, 28);
+  t.tile = TL_WTIGER_COAT; paint_stripes(t, 238, 236, 230, 74, 72, 78);
   t.tile = TL_WOLF_CREAM; paint_fur(t, 214, 210, 200, 8);
   t.tile = TL_DUCK_BROWN; paint_fur(t, 148, 106, 60, 8);
   t.tile = TL_DUCK_GREEN; paint_fur(t, 52, 108, 62, 7);

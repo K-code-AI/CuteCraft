@@ -74,8 +74,8 @@ typedef enum {
   TL_FISH_BLUE,
   TL_TURTLE_SHELL,
   TL_AXO_PINK,
-  TL_FREE_1,
-  TL_FREE_2,
+  TL_TIGER_COAT,
+  TL_WTIGER_COAT,
   /* the grey family and its concrete, phase 5 */
   TL_BLK_WHITE,
   TL_BLK_BLACK,
