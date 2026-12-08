@@ -29,7 +29,9 @@ the exit question so the confirm dialog can be screenshotted, and `--test-menu` 
 `--test-kb` for the keyboard) opens the NEW WORLD page.
 
 Without `--world` the game opens on a title screen: NEW WORLD names the world on an
-on-screen keyboard and picks size, seed and animal count; CONTINUE loads the save from
+on-screen keyboard and picks size, seed and animal count; both NEW WORLD and CONTINUE
+then pass through a carousel form picker with a turning 3D preview (the form is a
+session choice, never saved). CONTINUE loads the save from
 the data directory (`cutecraft-save.txt`, a plain text file listing the name and only
 the blocks you changed). QUITting from the pause menu saves first, then asks
 whether to return to the title or close the game; the world also autosaves every

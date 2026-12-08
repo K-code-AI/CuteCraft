@@ -62,7 +62,11 @@ The title offers NEW WORLD and CONTINUE; CONTINUE is dimmed until a save exists.
 WORLD is a page of rows - NAME, SIZE (CUSTOM adds its own sides and height rows), SEED
 and ANIMALS - and confirming NAME opens an on-screen keyboard (move the lit token with
 the d-pad, `A` / `Enter` types it, the last row holds SPACE, DEL and DONE). The save
-stores the name and the title shows it beside the preset and seed. In the world,
+stores the name and the title shows it beside the preset and seed. After the world
+config, and after CONTINUE, a form picker passes through: a carousel of the four
+forms with a turning 3D preview of the one selected. Left / right turns the
+selection, `A` puts it on. The form is a session choice - it is never written to
+the save, and every form keeps the same camera and eye height. In the world,
 `Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP
 and QUIT. QUIT asks whether to return to the title screen or close the game - both save
 first, and closing the window saves too. The world also autosaves every 90 seconds of

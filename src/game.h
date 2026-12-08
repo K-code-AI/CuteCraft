@@ -10,7 +10,7 @@
 #include "sound.h"
 #include "world.h"
 
-typedef enum { FOX_LOAD = 0, FOX_TITLE, FOX_NEWWORLD, FOX_PLAY, FOX_PAUSE } GameState;
+typedef enum { FOX_LOAD = 0, FOX_TITLE, FOX_NEWWORLD, FOX_MODEL, FOX_PLAY, FOX_PAUSE } GameState;
 
 /* Menu rows: one selectable line in the title or pause menu. */
 typedef struct {
@@ -56,6 +56,11 @@ typedef struct {
   GameState state;
   Menu menu;
   NewWorldUI nw;
+  /* The form chosen on the picker. Session only: never written to the save,
+     and every form keeps the same camera and eye height. */
+  Species player_species;
+  bool model_then_new; /* picker confirm starts a new world, not a continue */
+  int model_sel;       /* cursor over the species list */
   char world_name[24]; /* shown on the title, saved in the save file */
   bool help_open; /* overlay on top of pause or play */
   bool confirm_exit;   /* pause menu asks: back to the title, or out of the game */
@@ -96,5 +101,6 @@ void game_script_break(Game *g);
 /* Open the pause menu's exit question; only --test-quit uses it. */
 void game_script_quit_confirm(Game *g);
 void game_script_menu(Game *g, const char *name, bool kb);
+void game_script_model(Game *g);
 
 #endif /* FOX_GAME_H */

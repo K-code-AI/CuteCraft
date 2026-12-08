@@ -33,6 +33,8 @@ typedef struct {
   bool test_quit;    /* open the exit confirm so headless shots can see it */
   bool test_menu;    /* open the NEW WORLD page so headless shots can see it */
   bool test_kb;      /* with --test-menu, open the name keyboard too */
+  bool test_model;   /* open the form picker so headless shots can see it */
+  int species;       /* --species N: start in that form, for shots and QA */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
   bool cam_set;
@@ -64,6 +66,8 @@ static void usage(const char *argv0) {
          "  --test-save            place and remove one block, save, reload, verify, exit\n"
          "  --test-fx              break a block under the crosshair, to shot the chips\n"
          "  --test-menu            open the NEW WORLD page (with --test-kb, the keyboard)\n"
+         "  --test-model           open the form picker\n"
+         "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
          "  --verbose\n",
          argv0);
@@ -91,6 +95,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
   o->cam_set = false;
   o->pos_set = false;
   o->look_set = false;
+  o->species = -1;
 
   for (int i = 1; i < argc; ++i) {
     const char *a = argv[i];
@@ -134,6 +139,8 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-quit")) o->test_quit = true;
     else if (!strcmp(a, "--test-menu")) o->test_menu = true;
     else if (!strcmp(a, "--test-kb")) o->test_kb = true;
+    else if (!strcmp(a, "--test-model")) o->test_model = true;
+    else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
   }
@@ -188,6 +195,7 @@ int main(int argc, char **argv) {
   }
   game.screen_w = glc.width;
   game.screen_h = glc.height;
+  if (opt.species >= 0 && opt.species < SPECIES_COUNT) game.player_species = (Species)opt.species;
 
   input_init();
 
@@ -213,6 +221,8 @@ int main(int argc, char **argv) {
         }
         game.screen_w = glc.width;
         game.screen_h = glc.height;
+        if (opt.species >= 0 && opt.species < SPECIES_COUNT)
+          game.player_species = (Species)opt.species;
         SaveGame *sg = (SaveGame *)malloc(save_game_size());
         if (sg) {
           /* The log must be complete before game_enter_world generates chunks. */
@@ -399,6 +409,7 @@ int main(int argc, char **argv) {
     if (opt.test_quit && frame == 10 && game.state == FOX_PLAY) game_script_quit_confirm(&game);
     if (opt.test_menu && frame == 2 && game.state == FOX_TITLE)
       game_script_menu(&game, "FOX HOLLOW", opt.test_kb);
+    if (opt.test_model && frame == 2 && game.state == FOX_TITLE) game_script_model(&game);
 
     if (game.want_quit) running = false;
 

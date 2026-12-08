@@ -344,6 +344,7 @@ static void interact(Game *g, const Intent *in) {
 
 bool game_init(Game *g, WorldPreset preset, uint32_t seed) {
   memset(g, 0, sizeof(*g));
+  g->player_species = SPECIES_FOX; /* default form; the picker changes it per run */
   double t0 = fox_now();
   if (!world_init(&g->world, preset, seed)) {
     fox_log("world_init failed");
@@ -585,7 +586,10 @@ static void title_activate(Game *g) {
     g->state = FOX_NEWWORLD;
     return;
   }
-  continue_game(g);
+  /* CONTINUE passes through the form picker so a reload can wear a new form. */
+  g->model_then_new = false;
+  g->model_sel = g->player_species;
+  g->state = FOX_MODEL;
 }
 
 static void pause_activate(Game *g) {
@@ -639,10 +643,30 @@ static bool menu_frame(Game *g, const Intent *in) {
           sound_play(&g->snd, SFX_SELECT);
         } else {
           sound_play(&g->snd, SFX_SELECT);
-          start_new_world(g);
+          /* the form picker sits between world config and the world itself */
+          g->model_then_new = true;
+          g->model_sel = g->player_species;
+          g->state = FOX_MODEL;
         }
       }
       if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) g->state = FOX_TITLE; /* B / Esc back */
+      return true;
+
+    case FOX_MODEL:
+      /* carousel: either axis turns the selection */
+      if (in->nav_up || in->nav_left)
+        g->model_sel = (g->model_sel + SPECIES_COUNT - 1) % SPECIES_COUNT;
+      if (in->nav_down || in->nav_right) g->model_sel = (g->model_sel + 1) % SPECIES_COUNT;
+      if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+        sound_play(&g->snd, SFX_SELECT);
+        g->player_species = (Species)g->model_sel;
+        if (g->model_then_new)
+          start_new_world(g);
+        else
+          continue_game(g);
+      }
+      if (in->press[ACT_SNEAK] || in->press[ACT_MENU])
+        g->state = g->model_then_new ? FOX_NEWWORLD : FOX_TITLE;
       return true;
 
     case FOX_PAUSE:
@@ -811,6 +835,13 @@ void game_script_quit_confirm(Game *g) {
 
 /* Open the NEW WORLD page (and optionally the name keyboard with a typed name)
  * so headless shots can see the reworked menu. Only --test-menu uses it. */
+/* Open the form picker for headless shots; --test-model uses it. */
+void game_script_model(Game *g) {
+  g->model_then_new = false;
+  g->model_sel = g->player_species;
+  g->state = FOX_MODEL;
+}
+
 void game_script_menu(Game *g, const char *name, bool kb) {
   g->state = FOX_NEWWORLD;
   g->nw.row = 0;
@@ -998,6 +1029,46 @@ static void draw_help(Game *g) {
   hud_text_centered(h, "H OR B CLOSES", hh - 78, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 }
 
+/* The form picker. Both NEW WORLD and CONTINUE pass through it, so a player
+ * can wear a new form on every load; the choice lives only in the session,
+ * never in the save. Every form keeps the same camera and eye height - only
+ * the rig it draws changes. The selected form turns on a turntable (see
+ * model_preview) so the page shows what is being picked, not just its name. */
+static void draw_model(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_text_centered(h, "CHOOSE YOUR FORM", hh / 8, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+
+  char buf[48];
+  snprintf(buf, sizeof(buf), "<  %s  >", species_name((Species)g->model_sel));
+  int bw = hud_text_width(buf, 2) + 24;
+  int y = hh - 96;
+  hud_rect(h, (w - bw) / 2, y - 3, bw, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+  hud_text_centered(h, buf, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+  hud_text_centered(h, "LEFT RIGHT CHOOSE   A SELECT   B BACK", hh - 48, 1, 0.62f, 0.66f, 0.7f,
+                    1.0f);
+}
+
+/* Turntable preview drawn under the picker overlay: the selected rig spins
+ * slowly on the spot so the carousel shows its shape from every side. */
+static void model_preview(Game *g) {
+  BoxInst tmp[RIG_MAX_BOXES];
+  int nb = rig_animal(tmp, RIG_MAX_BOXES, (Species)g->model_sel, v3(0, 0, 0), g->elapsed * 0.8f,
+                      0.0f, 0.0f, 0.0f, 1.0f);
+  renderer_boxes_reset(&g->rend);
+  for (int i = 0; i < nb; ++i) renderer_box(&g->rend, &tmp[i]);
+
+  vec3 eye = v3(0, 1.7f, 4.2f), focus = v3(0, 0.7f, 0);
+  vec3 d = v3sub(focus, eye);
+  float horiz = sqrtf(d.x * d.x + d.z * d.z);
+  mat4 proj, view, vp;
+  m4_perspective(&proj, 60.0f * 0.0174532924f,
+                 (float)g->screen_w / fox_maxf(1.0f, (float)g->screen_h), 0.1f, 60.0f);
+  m4_view(&view, eye, 0.0f, atan2f(d.y, horiz));
+  m4_mul(&vp, &proj, &view);
+  g->draws_last_frame = renderer_draw_boxes(&g->rend, &vp, &eye, &g->sky);
+}
+
 static void draw_pause(Game *g) {
   Hud *h = &g->hud;
   hud_rect(h, 0, 0, g->screen_w, g->screen_h, 0.0f, 0.0f, 0.0f, 0.6f);
@@ -1040,10 +1111,12 @@ static const char *k_icon_crouch[] = {"..#..", "..#..", "#####", ".###.", "..#..
 
 static void draw_hud(Game *g) {
   Hud *h = &g->hud;
-  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_LOAD) {
+  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_MODEL ||
+      g->state == FOX_LOAD) {
     hud_begin(h, &g->rend, g->screen_w, g->screen_h);
     if (g->state == FOX_TITLE) draw_title(g);
     else if (g->state == FOX_NEWWORLD) draw_newworld(g);
+    else if (g->state == FOX_MODEL) draw_model(g);
     else hud_text_centered(h, "LOADING...", g->screen_h / 2, 2, 0.9f, 0.9f, 0.9f, 1.0f);
     if (g->help_open) draw_help(g);
     hud_end(h);
@@ -1111,11 +1184,13 @@ static void draw_hud(Game *g) {
 }
 
 void game_draw(Game *g) {
-  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD) {
-    /* No terrain yet: the menu is drawn over a flat clear, one draw call. */
+  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_MODEL) {
+    /* No terrain yet: the menu is drawn over a flat clear, one draw call.
+       The picker adds a turntable preview between clear and overlay. */
     glClearColor(0.05f, 0.07f, 0.10f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     g->draws_last_frame = 0;
+    if (g->state == FOX_MODEL) model_preview(g);
     draw_hud(g);
     return;
   }
@@ -1156,7 +1231,7 @@ void game_draw(Game *g) {
      * camera uses. It used to be passed negated, so looking at the sky made the
      * fox study the ground. It is also clamped: the eye may look straight up, a
      * neck may not. */
-    int nb = rig_animal(tmp, RIG_MAX_BOXES, SPECIES_FOX, g->player.pos, g->player.body_yaw,
+    int nb = rig_animal(tmp, RIG_MAX_BOXES, g->player_species, g->player.pos, g->player.body_yaw,
                         g->player.walk_phase, g->player.speed01,
                         fox_clampf(g->player.pitch, -0.7f, 0.7f),
                         g->player.sneak ? 0.92f : 1.0f);
