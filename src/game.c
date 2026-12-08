@@ -92,11 +92,11 @@ static void build_pause_menu(Game *g) {
 /* ------------------------------------------------------------------ settings */
 
 /* The Settings page is two levels. The top keeps it short enough to read on a
- * 640x480 panel: the herd limit, a door into the keybind sub menu, and the way
- * back out. The sub menu holds the six actions worth remapping on a handheld;
- * PREV/NEXT stay on the d-pad - they pick blocks, and the help screen lists
- * them - so they are not up here. */
-enum { SET_ANIMALS = 0, SET_KEYS, SET_BACK, SET_ROWS };
+ * 640x480 panel: the herd limit, the sneak mode, a door into the keybind sub
+ * menu, and the way back out. The sub menu holds the six actions worth
+ * remapping on a handheld; PREV/NEXT stay on the d-pad - they pick blocks,
+ * and the help screen lists them - so they are not up here. */
+enum { SET_ANIMALS = 0, SET_SNEAK, SET_KEYS, SET_BACK, SET_ROWS };
 enum { SETB_BIND0 = 0, SETB_BIND1, SETB_BIND2, SETB_BIND3, SETB_BIND4, SETB_BIND5, SETB_BACK, SETB_ROWS };
 static const Action k_set_binds[6] = {ACT_JUMP, ACT_SNEAK, ACT_BREAK, ACT_PLACE, ACT_VIEW, ACT_FLY};
 static const char *k_set_names[6] = {"JUMP", "SNEAK", "BREAK", "PLACE", "VIEW", "FLY"};
@@ -154,6 +154,11 @@ static void settings_frame(Game *g, const Intent *in) {
   if (!g->set_sub && (in->nav_left || in->nav_right) && g->set_row == SET_ANIMALS) {
     cfg.animal_limit =
         fox_clampi(cfg.animal_limit + (in->nav_left ? -2 : 2), ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
+    settings_save(g);
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if (!g->set_sub && (in->nav_left || in->nav_right) && g->set_row == SET_SNEAK) {
+    cfg.sneak_hold = !cfg.sneak_hold;
     settings_save(g);
     sound_play(&g->snd, SFX_MENU);
   }
@@ -1225,6 +1230,8 @@ static void draw_settings(Game *g) {
       }
     } else if (i == SET_ANIMALS)
       snprintf(buf, sizeof(buf), "MAX ANIMALS %d", cfg.animal_limit);
+    else if (i == SET_SNEAK)
+      snprintf(buf, sizeof(buf), "SNEAK   %s", cfg.sneak_hold ? "HOLD" : "TOGGLE");
     else if (i == SET_KEYS)
       snprintf(buf, sizeof(buf), "KEYBINDS");
     else

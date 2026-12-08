@@ -32,8 +32,9 @@ grabbed with `Tab` or a left click. D-pad left and right are the hotbar by defau
 prefer on a small screen.
 
 Sneaking is a mode, not a hold: one press of `B` crouches and the next stands back up, so
-the thumb that crouches is free to steer. Set `sneak_hold = 1` in `cutecraft.cfg` to make
-it a hold instead - crouch only while the button is down. Jumping also stands you up. While crouched the HUD
+the thumb that crouches is free to steer. Set SNEAK to HOLD on the SETTINGS page (or
+`sneak_hold = 1` in `cutecraft.cfg`) to make it a hold instead - crouch only while the
+button is down. Jumping also stands you up. While crouched the HUD
 shows a small crouched figure in the top-right corner, and while flying a wing appears
 beside it. While flying the sink button is read as a hold, because flight already frees the
 other thumb for the stick. The dig and build buttons sit on the shoulders, where the index
@@ -83,8 +84,9 @@ play (`autosave` in `cutecraft.cfg`, in seconds, `0` disables).
 
 ## Settings page
 
-SETTINGS sits under the title and in the pause menu. The top level is MAX ANIMALS,
-KEYBINDS and BACK: left / right on MAX ANIMALS changes the herd limit (0 to 50), `A` on
+SETTINGS sits under the title and in the pause menu. The top level is MAX ANIMALS, SNEAK,
+KEYBINDS and BACK: left / right on MAX ANIMALS changes the herd limit (0 to 50), on SNEAK
+it flips between toggle and hold crouching, and `A` on
 KEYBINDS opens the sub menu of the six rebindable actions. In the sub menu each row
 shows its current binding; `A` starts a capture and the next button or key you press
 becomes the new binding (`START` cancels the capture, `B` goes back). Every change is

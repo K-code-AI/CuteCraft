@@ -33,8 +33,8 @@ Without `--world` the game opens on a title screen: NEW WORLD names the world on
 on-screen keyboard and picks size and seed; CONTINUE LAST PLAYED and LOAD WORLD, which
 lists the saved worlds newest first, sit above it, and all of them pass through a
 carousel form picker with a turning 3D preview (the form is a session choice, never
-saved). SETTINGS - under the title and in the pause menu - changes the herd limit and
-rebinds the in-game actions, writing `cutecraft.cfg` on every change. Saves are plain
+saved). SETTINGS - under the title and in the pause menu - changes the herd limit, the
+sneak mode and the key bindings, writing `cutecraft.cfg` on every change. Saves are plain
 text files, one per world, in a `saves` directory next to `cutecraft.cfg`; an older
 single `cutecraft-save.txt` is migrated there on first run. QUITting from the pause menu saves first, then asks
 whether to return to the title or close the game; the world also autosaves every
