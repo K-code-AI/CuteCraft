@@ -298,6 +298,13 @@ int main(int argc, char **argv) {
 
   const float step = 1.0f / 60.0f;
   double acc = 0.0;
+  /* Button edges belong to the simulation, and a rendered frame faster than the
+   * fixed step runs no sim step at all - edges pumped on such a frame used to
+   * die here, so a single press sometimes never reached the game and settings
+   * needed several presses. Carry them to the next frame instead. */
+  Intent carry;
+  memset(&carry, 0, sizeof(carry));
+  carry.hotbar_pick = -1;
   Uint32 start = SDL_GetTicks();
   Uint32 cap_due = 0;   /* next frame's deadline, for the fps cap */
   bool cap_synced = false;
@@ -343,12 +350,40 @@ int main(int argc, char **argv) {
 
     acc += dt;
     int steps = 0;
+    /* Edges carried from a frame that ran no sim step are still live. */
+    for (int i = 0; i < ACT_COUNT; ++i) in.press[i] = in.press[i] || carry.press[i];
+    in.nav_up |= carry.nav_up;
+    in.nav_down |= carry.nav_down;
+    in.nav_left |= carry.nav_left;
+    in.nav_right |= carry.nav_right;
+    if (carry.raw_key_hit) {
+      in.raw_key = carry.raw_key;
+      in.raw_key_hit = true;
+    }
+    if (carry.raw_btn_hit) {
+      in.raw_btn = carry.raw_btn;
+      in.raw_btn_hit = true;
+    }
+    if (in.hotbar_pick == -1) in.hotbar_pick = carry.hotbar_pick;
+    memset(&carry, 0, sizeof(carry));
+    carry.hotbar_pick = -1;
     while (acc >= (double)step && steps < 4) {
       game_frame(&game, &in, step);
       acc -= step;
       steps++;
-      memset(in.press, 0, sizeof(in.press)); /* button edges belong to one step */
+      /* Edges belong to one step: a slow frame runs several steps, and the
+       * settings page must see each press once, not flip a toggle back and
+       * forth on the same frame. */
+      memset(in.press, 0, sizeof(in.press));
+      in.nav_up = in.nav_down = in.nav_left = in.nav_right = false;
+      in.raw_key_hit = false;
+      in.raw_btn_hit = false;
       in.hotbar_pick = -1;
+    }
+    if (steps == 0) {
+      /* This frame ran no sim: keep the edges alive for the next one. */
+      carry = in;
+      carry.quit = false;
     }
 
     /* Scripted check for the delta log: place a block and save, undo it and see
