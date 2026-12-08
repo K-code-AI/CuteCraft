@@ -668,6 +668,8 @@ int main(int argc, char **argv) {
     in.nav_down |= carry.nav_down;
     in.nav_left |= carry.nav_left;
     in.nav_right |= carry.nav_right;
+    in.trig_l_press = in.trig_l_press || carry.trig_l_press;
+    in.trig_r_press = in.trig_r_press || carry.trig_r_press;
     if (carry.raw_key_hit) {
       in.raw_key = carry.raw_key;
       in.raw_key_hit = true;
@@ -684,10 +686,11 @@ int main(int argc, char **argv) {
       acc -= step;
       steps++;
       /* Edges belong to one step: a slow frame runs several steps, and the
-       * settings page must see each press once, not flip a toggle back and
-       * forth on the same frame. */
+       * settings page and the inventory tabs must see each press once, not
+       * flip a toggle back and forth or skip whole tabs in one frame. */
       memset(in.press, 0, sizeof(in.press));
       in.nav_up = in.nav_down = in.nav_left = in.nav_right = false;
+      in.trig_l_press = in.trig_r_press = false;
       in.raw_key_hit = false;
       in.raw_btn_hit = false;
       in.hotbar_pick = -1;

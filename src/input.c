@@ -37,6 +37,7 @@ static bool g_btn_held[15];
 /* Last frame's held state for the two triggers, so the inventory gets a clean
  * L2 / R2 press edge rather than a held axis. */
 static bool g_trig_l_held, g_trig_r_held;
+static bool g_tab_key_l, g_tab_key_r;
 
 /* logical SDL_GameControllerButton -> button number on a plain evdev pad, which is
  * the order the kernel hands out: A B X Y, LB RB LT RT, Back Start L3 R3, dpad. */
@@ -352,9 +353,18 @@ bool input_pump(Intent *in) {
   bool tl = pad_axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 0.5f;
   bool tr = pad_axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 0.5f;
   if (tl) set_down(in, ACT_PICK);
-  /* L2 / R2 press edges for the inventory category tabs */
+  /* L2 / R2 press edges for the inventory category tabs. A keyboard has no
+   * triggers, so [ and ] give it the same dedicated tab keys; dormant while
+   * a pad button is held, like every other key. */
   in->trig_l_press = tl && !g_trig_l_held;
   in->trig_r_press = tr && !g_trig_r_held;
+  bool kl = key_down('['), kr = key_down(']');
+  if (!pad_any) {
+    in->trig_l_press = in->trig_l_press || (kl && !g_tab_key_l);
+    in->trig_r_press = in->trig_r_press || (kr && !g_tab_key_r);
+  }
+  g_tab_key_l = kl;
+  g_tab_key_r = kr;
   g_trig_l_held = tl;
   g_trig_r_held = tr;
   resolve_edges(in);
@@ -415,8 +425,11 @@ bool input_pump(Intent *in) {
   if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) nr = true;
   if (a0 <= -0.6f) nl = true;
   if (a0 >= 0.6f) nr = true;
-  if (a1 >= 0.6f) nu = true; /* a1 is un-inverted left stick Y, up is positive */
-  if (a1 <= -0.6f) nd = true;
+  /* The stick signs match walking: left stick Y is negative when pushed up,
+   * so up on the stick is up in the menu. The old comparisons assumed the
+   * opposite and ran the menus backwards against the stick. */
+  if (a1 <= -0.6f) nu = true;
+  if (a1 >= 0.6f) nd = true;
   if (!pad_any) { /* same dormancy rule: arrows/WASD sleep while a pad button is held */
     if (key_down(SDLK_UP) || key_down('w')) nu = true;
     if (key_down(SDLK_DOWN) || key_down('s')) nd = true;
