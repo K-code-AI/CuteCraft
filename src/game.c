@@ -275,7 +275,7 @@ static void body_sounds(Game *g, float dt) {
       particles_dust(&g->fx, p->pos, block_under(g), n);
     }
     g->fall_speed = 0.0f;
-  } else if (p->on_ground && g->was_ground) {
+  } else if (p->on_ground && g->was_ground && !p->flying) {
     float d = p->walk_phase - g->step_phase;
     if (d < 0.0f) d += 1000.0f; /* the animation counter wraps on purpose */
     g->step_acc += d;
@@ -291,7 +291,9 @@ static void body_sounds(Game *g, float dt) {
       if (p->speed01 > 0.35f) particles_dust(&g->fx, p->pos, block_under(g), 2);
     }
   }
-  if (!p->on_ground) g->step_acc = 0.0f;
+  /* Airborne or flying there is no stride to bank: letting the accumulator
+   * grow in flight fired a burst of footfalls the moment the wings folded. */
+  if (!p->on_ground || p->flying) g->step_acc = 0.0f;
   g->step_phase = p->walk_phase;
   g->was_ground = p->on_ground;
   (void)dt;
@@ -719,6 +721,20 @@ static void draw_pause(Game *g) {
                     0.7f, 1.0f);
 }
 
+/* Tiny pixel icons for the HUD corner badges: '#' is a lit pixel. */
+static void hud_icon(Hud *h, int x, int y, int px, const char *const *rows, float r, float g,
+                     float b, float a) {
+  for (int ry = 0; rows[ry]; ++ry) {
+    int len = (int)strlen(rows[ry]);
+    for (int rx = 0; rx < len; ++rx)
+      if (rows[ry][rx] == '#') hud_rect(h, x + rx * px, y + ry * px, px, px, r, g, b, a);
+  }
+}
+
+static const char *k_icon_wing[] = {".......##", ".....####", "..########", ".#########", "####.....", "##.......",
+                                    NULL};
+static const char *k_icon_crouch[] = {"..#..", "..#..", "#####", ".###.", "..#..", NULL};
+
 static void draw_hud(Game *g) {
   Hud *h = &g->hud;
   if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_LOAD) {
@@ -747,12 +763,17 @@ static void draw_hud(Game *g) {
 
   int hours = (int)(g->time_of_day * 24.0f);
   int mins = (int)(fmodf(g->time_of_day * 24.0f, 1.0f) * 60.0f);
-  /* Crouching is a mode you stay in now, so the screen says so: on a pad there is no
-     key still held down to remind you, and a slow walk with no reason reads as a bug. */
-  snprintf(buf, sizeof(buf), "%02d:%02d  %s%s%s", hours, mins,
-           g->player.flying ? "FLY" : "WALK", g->player.third_person ? "  3RD" : "  1ST",
-           g->player.sneak ? "  CROUCH" : "");
+  /* Flight and crouch no longer eat a line of text: a wing and a crouched
+   * figure sit in the top-right corner instead, which keeps the clock line
+   * short and the state visible at a glance. */
+  snprintf(buf, sizeof(buf), "%02d:%02d  %s", hours, mins,
+           g->player.third_person ? "3RD" : "1ST");
   hud_text_shadow(h, buf, 6, 26, 1, 0.85f, 0.9f, 0.85f, 0.85f);
+
+  int ix = g->screen_w - 22;
+  if (g->player.flying) hud_icon(h, ix, 6, 2, k_icon_wing, 0.95f, 0.95f, 1.0f, 0.9f);
+  if (g->player.sneak) hud_icon(h, ix + 2, 6 + (g->player.flying ? 14 : 0), 2, k_icon_crouch,
+                                0.9f, 0.95f, 0.9f, 0.9f);
 
   snprintf(buf, sizeof(buf), "%d ANIMALS", herd_live(&g->herd));
   hud_text_shadow(h, buf, 6, 36, 1, 0.85f, 0.9f, 0.85f, 0.85f);

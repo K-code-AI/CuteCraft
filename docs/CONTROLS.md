@@ -32,9 +32,10 @@ grabbed with `Tab` or a left click. D-pad left and right are the hotbar by defau
 prefer on a small screen.
 
 Sneaking is a mode, not a hold: one press of `B` crouches and the next stands back up, so
-the thumb that crouches is free to steer, and the HUD shows `CROUCH` while it is on. While
-flying the same button sinks and is read as a hold, because flight already frees the other
-thumb for the stick. The dig and build buttons sit on the shoulders, where the index
+the thumb that crouches is free to steer. Jumping also stands you up. While crouched the HUD
+shows a small crouched figure in the top-right corner, and while flying a wing appears
+beside it. While flying the sink button is read as a hold, because flight already frees the
+other thumb for the stick. The dig and build buttons sit on the shoulders, where the index
 fingers rest, leaving the thumbs to walk and look.
 
 A pad SDL has no mapping for is not lost. The game loads a `gamecontrollerdb.txt` from

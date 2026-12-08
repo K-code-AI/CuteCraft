@@ -141,6 +141,9 @@ void player_update(Player *p, const World *w, const Intent *in, float dt) {
     if (in->press[ACT_JUMP] && p->on_ground) {
       p->vel.y = JUMP_VEL;
       p->on_ground = false;
+      /* Jumping stands you up: the crouch lock used to survive a jump, so
+       * the fox sailed off still crouched. */
+      p->sneak_locked = false;
     }
   }
 
