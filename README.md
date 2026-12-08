@@ -79,10 +79,11 @@ Middle click (or L2 on the pad) copies the block you are aiming at into the held
 
 ## Animals
 
-Twelve species share the world: rabbits, chickens, deer, foxes, boars, wolves and pandas
+Fourteen species share the world: rabbits, chickens, deer, foxes, boars, wolves and pandas
 wander and graze; ducks and eagles take off when spooked, fly low over the hills and come
-down again; fish, turtles and axolotls swim the lakes. Every species except the fish and
-the eagle can be the form you walk around as, chosen on the form picker.
+down again; fish, turtles and axolotls swim the lakes; striped tigers and their white
+variants stalk the meadows. Every species except the fish and the eagle can be the form you
+walk around as, chosen on the form picker.
 
 ## Feel
 
