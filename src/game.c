@@ -708,8 +708,9 @@ void game_show_title(Game *g) {
   g->nw.seed = cfg.seed;
   g->nw.seed_locked = false;
   g->nw.name[0] = '\0';
-  g->nw.kb_open = false;
-  g->nw.kb_r = g->nw.kb_c = 0;
+  g->nw_kb.open = false;
+  g->nw_kb.text[0] = '\0';
+  g->nw_kb.r = g->nw_kb.c = 0;
   g->nw.row = 0;
   {
     int sx, sy, sz;
@@ -851,52 +852,50 @@ static int kb_row_len(int r) {
   return 3;
 }
 
-static void kb_backspace(NewWorldUI *nw) {
-  size_t n = strlen(nw->name);
-  if (n) nw->name[n - 1] = '\0';
+static void kb_backspace(Kb *k) {
+  size_t n = strlen(k->text);
+  if (n) k->text[n - 1] = '\0';
 }
 
-static void kb_confirm(Game *g) {
-  NewWorldUI *nw = &g->nw;
-  if (nw->kb_r < 3) {
-    char c = kb_row_letters(nw->kb_r)[nw->kb_c];
-    size_t n = strlen(nw->name);
-    if (n + 1 < sizeof(nw->name)) {
-      nw->name[n] = c;
-      nw->name[n + 1] = '\0';
+static void kb_confirm(Game *g, Kb *k) {
+  if (k->r < 3) {
+    char c = kb_row_letters(k->r)[k->c];
+    size_t n = strlen(k->text);
+    if (n + 1 < sizeof(k->text)) {
+      k->text[n] = c;
+      k->text[n + 1] = '\0';
     }
   } else {
-    switch (nw->kb_c) {
+    switch (k->c) {
       case 0: { /* SPACE */
-        size_t n = strlen(nw->name);
-        if (n + 1 < sizeof(nw->name)) {
-          nw->name[n] = ' ';
-          nw->name[n + 1] = '\0';
+        size_t n = strlen(k->text);
+        if (n + 1 < sizeof(k->text)) {
+          k->text[n] = ' ';
+          k->text[n + 1] = '\0';
         }
         break;
       }
-      case 1: kb_backspace(nw); break;
-      default: nw->kb_open = false; break; /* DONE */
+      case 1: kb_backspace(k); break;
+      default: k->open = false; break; /* DONE */
     }
   }
   sound_play(&g->snd, SFX_SELECT);
 }
 
-static void kb_frame(Game *g, const Intent *in) {
-  NewWorldUI *nw = &g->nw;
+static void kb_frame(Game *g, Kb *k, const Intent *in) {
   int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
   if (h) {
-    nw->kb_c = (nw->kb_c + h + kb_row_len(nw->kb_r)) % kb_row_len(nw->kb_r);
+    k->c = (k->c + h + kb_row_len(k->r)) % kb_row_len(k->r);
     sound_play(&g->snd, SFX_MENU);
   }
   int v = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
   if (v) {
-    nw->kb_r = fox_clampi(nw->kb_r + v, 0, KB_ROWS - 1);
-    nw->kb_c = fox_clampi(nw->kb_c, 0, kb_row_len(nw->kb_r) - 1);
+    k->r = fox_clampi(k->r + v, 0, KB_ROWS - 1);
+    k->c = fox_clampi(k->c, 0, kb_row_len(k->r) - 1);
     sound_play(&g->snd, SFX_MENU);
   }
-  if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) kb_confirm(g);
-  if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) nw->kb_open = false;
+  if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) kb_confirm(g, k);
+  if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) k->open = false;
 }
 
 static void title_activate(Game *g) {
@@ -956,8 +955,8 @@ static bool menu_frame(Game *g, const Intent *in) {
     }
 
     case FOX_NEWWORLD: {
-      if (g->nw.kb_open) {
-        kb_frame(g, in);
+      if (g->nw_kb.open) {
+        kb_frame(g, &g->nw_kb, in);
         return true;
       }
       int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
@@ -966,9 +965,9 @@ static bool menu_frame(Game *g, const Intent *in) {
       if (h) nw_adjust(g, h);
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
         if (nw_row_at(g, g->nw.row) == NW_NAME) {
-          g->nw.kb_open = true;
-          g->nw.kb_r = 0;
-          g->nw.kb_c = 0;
+          g->nw_kb.open = true;
+          g->nw_kb.r = 0;
+          g->nw_kb.c = 0;
           sound_play(&g->snd, SFX_SELECT);
         } else {
           sound_play(&g->snd, SFX_SELECT);
@@ -1258,9 +1257,9 @@ void game_script_menu(Game *g, const char *name, bool kb) {
   g->state = FOX_NEWWORLD;
   g->nw.row = 0;
   if (name) snprintf(g->nw.name, sizeof(g->nw.name), "%s", name);
-  g->nw.kb_open = kb;
-  g->nw.kb_r = kb ? 0 : 0;
-  g->nw.kb_c = kb ? 4 : 0;
+  g->nw_kb.open = kb;
+  g->nw_kb.r = 0;
+  g->nw_kb.c = kb ? 4 : 0;
 }
 
 /* -------------------------------------------------------------------- draw */
@@ -1315,15 +1314,16 @@ static void draw_title(Game *g) {
   hud_text_centered(h, "UP DOWN SELECT   START QUIT", hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 }
 
-/* The name keyboard: letter rows as centred tokens with the cursor token lit,
- * words (SPACE / DEL / DONE) on the last row. */
-static void draw_keyboard(Game *g) {
+/* The keyboard: letter rows as centred tokens with the cursor token lit,
+ * words (SPACE / DEL / DONE) on the last row. Used by the NEW WORLD name
+ * field and by the inventory search box. */
+static void draw_keyboard(Game *g, const Kb *k) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
   hud_rect(h, 0, 0, w, hh, 0.02f, 0.03f, 0.05f, 0.94f);
 
   char buf[96];
-  snprintf(buf, sizeof(buf), "%s_", g->nw.name);
+  snprintf(buf, sizeof(buf), "%s_", k->text);
   hud_text_centered(h, buf, hh / 4, 2, 1.0f, 0.85f, 0.5f, 1.0f);
 
   int gap = 8;
@@ -1353,7 +1353,7 @@ static void draw_keyboard(Game *g) {
       } else {
         snprintf(tok, sizeof(tok), "%s", kb_row_words(c));
       }
-      if (g->nw.kb_r == r && g->nw.kb_c == c)
+      if (k->r == r && k->c == c)
         hud_rect(h, x - 4, y - 3, tw[c] + 8, 17, 0.85f, 0.55f, 0.16f, 0.95f);
       hud_text(h, tok, x, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
       x += tw[c] + gap;
@@ -1400,10 +1400,10 @@ static void draw_newworld(Game *g) {
 
   const char *hint =
       g->nw.row == 0 ? "A TYPE NAME   B BACK" : "LEFT RIGHT CHANGE   A START   B BACK";
-  if (g->nw.kb_open) hint = "D-PAD MOVE   A TYPE   B BACK   START DONE";
+  if (g->nw_kb.open) hint = "D-PAD MOVE   A TYPE   B BACK   START DONE";
   hud_text_centered(h, hint, hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 
-  if (g->nw.kb_open) draw_keyboard(g);
+  if (g->nw_kb.open) draw_keyboard(g, &g->nw_kb);
 }
 
 /* The Settings page: same row layout as NEW WORLD. The top level is the herd
@@ -1501,20 +1501,42 @@ static void draw_loadw(Game *g) {
 
 /* ---------------------------------------------------------------- inventory */
 /* The block library screen. The grid is every block except air, in table
- * order, with the hotbar as one extra row so the cursor can reach both:
- * confirming on a grid cell writes the block into the selected hotbar slot,
- * confirming on a hotbar slot stages it and a second confirm swaps the two.
- * Nothing here needs to know which blocks exist - adding a row to k_blocks
- * grows the grid on its own. Categories and search arrive on top of this. */
+ * order, narrowed by a category tab and an optional search text, with the
+ * hotbar as one extra cursor row so the cursor can reach both: confirming on
+ * a grid cell writes the block into the selected hotbar slot, confirming on a
+ * hotbar slot stages it and a second confirm swaps the two. Nothing here needs
+ * to know which blocks exist - adding a row to k_blocks grows the grid on its
+ * own, and the tab it belongs to comes from its BlockInfo category. */
 #define INV_COLS 10
 #define INV_CELL 40
 #define INV_ROWS 7
 
-static int inv_count(void) { return BLK_COUNT - 1; } /* the list skips BLK_AIR */
-static int inv_rows(void) { return (inv_count() + INV_COLS - 1) / INV_COLS; }
-static int inv_row_width(int row) {
-  if (row >= inv_rows()) return HOTBAR_SLOTS;
-  return fox_min(INV_COLS, inv_count() - row * INV_COLS);
+static const char *const k_inv_tabs[CAT_COUNT + 1] = {
+    "ALL", "NATURE", "COLOR", "WOOD", "STONE", "GLASS", "PLANTS", "LIGHT", "BUILD"};
+
+/* The filtered list: every block except air, in table order, narrowed by the
+ * active tab and the search text. Frame logic and drawing both read it, so
+ * cursor and tiles can never disagree about what is on screen. */
+static int inv_fill(const Game *g, int *out) {
+  int n = 0;
+  const char *q = g->inv_kb.text;
+  for (int b = 1; b < BLK_COUNT; ++b) {
+    if (g->inv_tab > 0 && k_blocks[b].category != (uint8_t)(g->inv_tab - 1)) continue;
+    if (q[0] && !strstr(k_blocks[b].name, q)) continue;
+    out[n++] = b;
+  }
+  return n;
+}
+
+static int inv_grid_rows(int n) { return (n + INV_COLS - 1) / INV_COLS; }
+
+/* How many columns a cursor row has: tabs, the search line, a grid row or the
+   hotbar. */
+static int inv_col_max(const Game *g, int row, int n, int grid_rows) {
+  if (row == 0) return CAT_COUNT + 1;
+  if (row == 1) return 1;
+  if (row < 2 + grid_rows) return fox_min(INV_COLS, n - (row - 2) * INV_COLS);
+  return HOTBAR_SLOTS;
 }
 
 static void inv_open(Game *g) {
@@ -1523,17 +1545,29 @@ static void inv_open(Game *g) {
   g->inv_col = 0;
   g->inv_top = 0;
   g->inv_pick = -1;
+  g->inv_tab = 0;
+  g->inv_kb.open = false;
+  g->inv_kb.text[0] = '\0';
+  g->inv_kb.r = g->inv_kb.c = 0;
 }
 
 void game_script_inv(Game *g) { inv_open(g); }
 
 static void inv_frame(Game *g, const Intent *in) {
+  if (g->inv_kb.open) {
+    kb_frame(g, &g->inv_kb, in);
+    return;
+  }
   if (in->press[ACT_MENU] || in->press[ACT_SNEAK] || in->press[ACT_INVENTORY]) {
     sound_play(&g->snd, SFX_SELECT);
     g->state = FOX_PLAY;
     return;
   }
-  int rows = inv_rows();
+  int list[BLK_COUNT];
+  int n = inv_fill(g, list);
+  int grid_rows = inv_grid_rows(n);
+  int rows = 2 + grid_rows + 1;
+
   if (in->hotbar_pick >= 0) {
     g->player.sel = in->hotbar_pick;
     g->inv_pick = -1;
@@ -1541,24 +1575,44 @@ static void inv_frame(Game *g, const Intent *in) {
     say(g, "SLOT %d", g->player.sel + 1);
   }
   int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
-  if (d) g->inv_row = fox_clampi(g->inv_row + d, 0, rows);
+  if (d) {
+    g->inv_row = fox_clampi(g->inv_row + d, 0, rows - 1);
+    g->inv_col = fox_clampi(g->inv_col, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
+  }
   int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
-  if (h) g->inv_col = fox_clampi(g->inv_col + h, 0, INV_COLS - 1);
-  g->inv_col = fox_clampi(g->inv_col, 0, inv_row_width(g->inv_row) - 1);
-  /* keep the cursor row inside the visible window */
-  if (g->inv_row < g->inv_top) g->inv_top = g->inv_row;
-  if (g->inv_row >= g->inv_top + INV_ROWS) g->inv_top = g->inv_row - INV_ROWS + 1;
-  g->inv_top = fox_clampi(g->inv_top, 0, fox_maxi(0, rows + 1 - INV_ROWS));
+  if (h) {
+    if (g->inv_row == 0) {
+      /* the tab row owns left / right: pick the category, land in the grid */
+      g->inv_tab = fox_clampi(g->inv_tab + h, 0, CAT_COUNT);
+      g->inv_top = 0;
+      g->inv_row = fox_clampi(2, 0, rows - 1); /* first grid row, hotbar if empty */
+      g->inv_col = 0;
+      sound_play(&g->snd, SFX_MENU);
+    } else if (g->inv_row > 1) {
+      g->inv_col = fox_clampi(g->inv_col + h, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
+    }
+  }
+  /* keep the grid cursor inside the visible window */
+  if (g->inv_row >= 2 && g->inv_row < 2 + grid_rows) {
+    int gr = g->inv_row - 2;
+    if (gr < g->inv_top) g->inv_top = gr;
+    if (gr >= g->inv_top + INV_ROWS) g->inv_top = gr - INV_ROWS + 1;
+    g->inv_top = fox_clampi(g->inv_top, 0, fox_maxi(0, grid_rows - INV_ROWS));
+  }
 
   if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
-    if (g->inv_row < rows) {
-      int idx = g->inv_row * INV_COLS + g->inv_col;
-      if (idx < inv_count()) {
-        g->player.hotbar[g->player.sel] = idx + 1; /* block ids run from 1 */
+    if (g->inv_row == 1) {
+      g->inv_kb.open = true;
+      g->inv_kb.r = g->inv_kb.c = 0;
+      sound_play(&g->snd, SFX_SELECT);
+    } else if (g->inv_row >= 2 && g->inv_row < 2 + grid_rows) {
+      int idx = (g->inv_row - 2) * INV_COLS + g->inv_col;
+      if (idx < n) {
+        g->player.hotbar[g->player.sel] = list[idx];
         sound_play(&g->snd, SFX_SELECT);
-        say(g, "%s -> SLOT %d", k_blocks[idx + 1].name, g->player.sel + 1);
+        say(g, "%s -> SLOT %d", k_blocks[list[idx]].name, g->player.sel + 1);
       }
-    } else {
+    } else if (g->inv_row >= 2 + grid_rows) {
       int slot = g->inv_col;
       if (slot >= HOTBAR_SLOTS) return;
       if (g->inv_pick < 0) {
@@ -1585,33 +1639,63 @@ static void draw_inv(Game *g) {
   int w = g->screen_w, hh = g->screen_h;
   hud_rect(h, 0, 0, w, hh, 0.0f, 0.0f, 0.0f, 0.78f);
 
-  int rows = inv_rows();
+  int list[BLK_COUNT];
+  int n = inv_fill(g, list);
+  int grid_rows = inv_grid_rows(n);
+  int rows = 2 + grid_rows + 1;
+  /* the list can shrink under the cursor (tab or search changed): pull it in */
+  g->inv_row = fox_clampi(g->inv_row, 0, rows - 1);
+  g->inv_col = fox_clampi(g->inv_col, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
+
   int gw = INV_COLS * INV_CELL;
   int x0 = (w - gw) / 2;
-  int gy = 44;
-  int panel_h = 12 + 20 + INV_ROWS * INV_CELL + 12 + INV_CELL + 12 + 16;
+  int panel_h = 16 + 18 + 18 + INV_ROWS * INV_CELL + 12 + INV_CELL + 16 + 12;
   int py = (hh - panel_h) / 2;
   hud_rect(h, x0 - 12, py, gw + 24, panel_h, 0.10f, 0.11f, 0.14f, 0.95f);
   hud_frame_rect(h, x0 - 12, py, gw + 24, panel_h, 2, 0.35f, 0.33f, 0.40f, 1.0f);
   hud_text_centered(h, "INVENTORY", py + 14, 2, 0.98f, 0.62f, 0.20f, 1.0f);
-  if (rows > INV_ROWS) {
-    char pg[24];
-    snprintf(pg, sizeof(pg), "%d-%d/%d", g->inv_top + 1, fox_min(g->inv_top + INV_ROWS, rows),
-             rows);
-    hud_text(h, pg, x0 + gw - 40, py + 16, 1, 0.7f, 0.72f, 0.78f, 1.0f);
+
+  /* tab row: left / right picks the category */
+  int ty = py + 34;
+  int tx = x0;
+  for (int t = 0; t <= CAT_COUNT; ++t) {
+    const char *lb = k_inv_tabs[t];
+    int tw = hud_text_width(lb, 1) + 10;
+    if (t == g->inv_tab)
+      hud_rect(h, tx, ty - 3, tw, 17, 0.85f, 0.55f, 0.16f, 0.95f);
+    hud_text(h, lb, tx + 5, ty, 1, t == g->inv_tab ? 1.0f : 0.75f, t == g->inv_tab ? 1.0f : 0.78f,
+             t == g->inv_tab ? 1.0f : 0.82f, 1.0f);
+    if (g->inv_row == 0 && g->inv_col == t)
+      hud_frame_rect(h, tx, ty - 3, tw, 17, 1, 0.6f, 0.9f, 1.0f, 1.0f);
+    tx += tw + 4;
   }
 
+  /* search line: the keyboard opens over it; the filter applies as you type */
+  int sy = py + 52;
+  char sb[64];
+  snprintf(sb, sizeof(sb), "SEARCH: %s", g->inv_kb.text);
+  hud_text(h, sb, x0, sy, 1, 0.7f, 0.72f, 0.78f, 1.0f);
+  if (g->inv_row == 1)
+    hud_text(h, "_", x0 + hud_text_width(sb, 1) + 2, sy, 1, 1.0f, 0.85f, 0.45f, 1.0f);
+  if (grid_rows > INV_ROWS) {
+    char pg[48];
+    snprintf(pg, sizeof(pg), "%d-%d/%d", g->inv_top + 1, fox_min(g->inv_top + INV_ROWS, grid_rows),
+             grid_rows);
+    hud_text(h, pg, x0 + gw - 40, sy, 1, 0.7f, 0.72f, 0.78f, 1.0f);
+  }
+
+  int gy = py + 66;
   for (int r = 0; r < INV_ROWS; ++r) {
     int gr = g->inv_top + r;
-    if (gr >= rows) break;
-    for (int c = 0; c < inv_row_width(gr); ++c) {
+    if (gr >= grid_rows) break;
+    for (int c = 0; c < fox_min(INV_COLS, n - gr * INV_COLS); ++c) {
       int idx = gr * INV_COLS + c;
-      if (idx >= inv_count()) continue;
+      if (idx >= n) continue;
       int x = x0 + c * INV_CELL, y = gy + r * INV_CELL;
       hud_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 0.18f, 0.17f, 0.20f, 0.92f);
-      hud_tile(h, k_blocks[idx + 1].tile[FACE_YP], x + 5, y + 5, INV_CELL - 10, INV_CELL - 10,
+      hud_tile(h, k_blocks[list[idx]].tile[FACE_YP], x + 5, y + 5, INV_CELL - 10, INV_CELL - 10,
                1.0f);
-      if (g->inv_row == gr && g->inv_col == c)
+      if (g->inv_row == gr + 2 && g->inv_col == c)
         hud_frame_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 2, 1.0f, 0.85f, 0.45f, 1.0f);
     }
   }
@@ -1631,20 +1715,22 @@ static void draw_inv(Game *g) {
       hud_frame_rect(h, x - 2, hy - 2, slot + 4, slot + 4, 2, 1.0f, 0.85f, 0.45f, 1.0f);
     if (i == g->inv_pick)
       hud_frame_rect(h, x + 2, hy + 2, slot - 4, slot - 4, 2, 1.0f, 1.0f, 1.0f, 1.0f);
-    if (g->inv_row == rows && g->inv_col == i)
+    if (g->inv_row == rows - 1 && g->inv_col == i)
       hud_frame_rect(h, x - 4, hy - 4, slot + 8, slot + 8, 2, 0.6f, 0.9f, 1.0f, 1.0f);
   }
 
   /* name of the cell under the cursor, so the grid is readable at a glance */
   char nm[48];
   nm[0] = '\0';
-  if (g->inv_row < rows) {
-    int idx = g->inv_row * INV_COLS + g->inv_col;
-    if (idx < inv_count()) snprintf(nm, sizeof(nm), "%s", k_blocks[idx + 1].name);
+  if (g->inv_row >= 2 && g->inv_row < 2 + grid_rows) {
+    int idx = (g->inv_row - 2) * INV_COLS + g->inv_col;
+    if (idx < n) snprintf(nm, sizeof(nm), "%s", k_blocks[list[idx]].name);
   }
   if (nm[0]) hud_text_centered(h, nm, hy + slot + 4, 1, 1.0f, 0.92f, 0.7f, 0.95f);
-  hud_text_centered(h, "DPAD MOVE   A ASSIGN / SWAP   1-0 SLOT   B CLOSE", hh - 24, 1, 0.62f,
-                    0.66f, 0.7f, 1.0f);
+  hud_text_centered(h, "DPAD MOVE   A ASSIGN / SWAP / TYPE   1-0 SLOT   B CLOSE", hh - 24, 1,
+                    0.62f, 0.66f, 0.7f, 1.0f);
+
+  if (g->inv_kb.open) draw_keyboard(g, &g->inv_kb);
 }
 
 static void draw_help(Game *g) {

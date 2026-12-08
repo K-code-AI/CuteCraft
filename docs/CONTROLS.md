@@ -16,15 +16,17 @@ keyboard is for building and testing on a desktop.
 | Toggle creative flight | `F` | — | `X` |
 | Switch 1st / 3rd person | `C` | — | `Select` |
 | Previous / next block | `Z` `V` | Wheel | D-pad left / right |
-| Jump to a hotbar slot | `1`–`9`, `0`, `-`, `=` (the first twelve) | — | — |
+| Jump to a hotbar slot | `1`–`9`, `0` | — | — |
+| Open the inventory | `I` | — | remappable |
 | Menu, save and quit | `Esc` | — | `Start` |
 | Help overlay | `H` | — | Left stick click |
 | Grab or release the mouse | `Tab` | Left click grabs | — |
 | Quit immediately | `X` | — | — |
 
-The hotbar holds all twenty-one blocks — nine natural ones and the twelve colours of the
-wheel — so on the pad the practical way through it is D-pad left and right, or the wheel
-on desktop.
+The hotbar holds ten slots. Everything else lives in the inventory, opened with `I` (or
+whatever you bind INVENTORY to on the pad): category tabs across the top, a search box
+over the same on-screen keyboard as the world name, and the hotbar as one extra row so
+the D-pad can assign a block to a slot or swap two slots without a mouse.
 
 Looking around is the right stick on the pad and the mouse on desktop, once the mouse is
 grabbed with `Tab` or a left click. D-pad left and right are the hotbar by default; set

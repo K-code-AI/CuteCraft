@@ -43,11 +43,16 @@ typedef struct {
   bool seed_locked; /* typed with --seed: shown but not editable */
   char name[24];    /* world name, saved with the save file */
   int csx, csy;     /* custom size while WP_CUSTOM is on the page */
-  /* virtual keyboard, open over the NAME row */
-  bool kb_open;
-  int kb_r, kb_c;
   int row;          /* cursor over NAME / SIZE / [SIDES / HEIGHT] / SEED / ANIMALS */
 } NewWorldUI;
+
+/* Virtual keyboard state. The NEW WORLD name field and the inventory search
+ * box both ride on it, so the keyboard lives in exactly one place. */
+typedef struct {
+  char text[40];
+  int r, c;
+  bool open;
+} Kb;
 
 /* One cursor timer pair per direction role: the direction being held (0 when
  * idle), how long it has been held and when it last repeated. Every menu walks
@@ -112,9 +117,12 @@ typedef struct {
   bool set_sub;       /* true while the keybind sub menu is open */
   GameState set_return;
 
-  /* Inventory screen cursor: row over the block grid plus the hotbar row, and
-     the hotbar slot staged as the source of a swap (-1 when none is staged). */
-  int inv_row, inv_col, inv_top, inv_pick;
+  /* Inventory screen cursor: row over the tabs, search line, block grid and
+     hotbar row; the hotbar slot staged as the source of a swap (-1 when none
+     is staged); the category tab (0 = ALL) and the search keyboard. */
+  int inv_row, inv_col, inv_top, inv_pick, inv_tab;
+  Kb inv_kb;
+  Kb nw_kb;
 
   char status[96];
   float status_time;
