@@ -365,6 +365,87 @@ static void paint_sand(T t) {
   speckles(t, 10, 196, 178, 132, 1, 43);
 }
 
+/* Building materials: banded sandstone, marble veining, brick courses,
+ * moss creep and snow flecks, all cheap hash noise. */
+static void paint_mats(T t, int kind) {
+  for (int y = 0; y < ATLAS_TILE; ++y) {
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int j = jitter(x, y, t.tile, 6);
+      int r = 0, g = 0, b = 0;
+      switch (kind) {
+      case 0: { /* sandstone: pale bands */
+        int band = (y % 8 == 3 || y % 8 == 6) ? -22 : 0;
+        r = 218 + j + band; g = 206 + j + band; b = 160 + j / 2 + band;
+        break;
+      }
+      case 1: { /* red sandstone */
+        int band = (y % 8 == 3 || y % 8 == 6) ? -24 : 0;
+        r = 196 + j + band; g = 118 + j + band; b = 64 + j / 2 + band;
+        break;
+      }
+      case 2: { /* terracotta: fired clay with tool marks */
+        int mark = (y % 4 == 0) ? -8 : 0;
+        r = 162 + j + mark; g = 98 + j + mark; b = 76 + j / 2 + mark;
+        break;
+      }
+      case 3: { /* marble: white with grey veining */
+        r = 232 + j / 2; g = 233 + j / 2; b = 238 + j / 2;
+        if ((x + 2 * y) % 17 < 2 && fox_hashf(x / 4, y / 4, t.tile, 7u) > 0.45f) {
+          r = 158; g = 160; b = 170;
+        }
+        break;
+      }
+      case 4: { /* polished stone: smooth blocks with thin mortar */
+        r = 150 + j / 2; g = 152 + j / 2; b = 156 + j / 2;
+        int row = y / 16;
+        bool hline = (y % 16 == 0);
+        bool vline = (x % 16 == (row % 2 ? 8 : 0));
+        if (hline || vline) { r = 116; g = 118; b = 122; }
+        break;
+      }
+      case 5: { /* mossy stone: grey rock with green creep */
+        r = 128 + j; g = 130 + j; b = 132 + j;
+        if (fox_hashf(x / 3, y / 3, t.tile, 11u) < 0.42f) {
+          int k = jitter(x, y, t.tile, 8);
+          r = 86 + k; g = 124 + k; b = 66 + k / 2;
+        }
+        break;
+      }
+      case 6: { /* mossy bricks */
+        bool mortar = (y % 8 == 0);
+        bool vert = (x % 16 == (y / 8 % 2 ? 8 : 0));
+        if (mortar || vert) { r = 122 + j; g = 122 + j; b = 118 + j; }
+        else { r = 152 + j; g = 150 + j; b = 146 + j; }
+        if (fox_hashf(x / 4, y / 4, t.tile, 17u) < 0.30f) {
+          int k = jitter(x, y, t.tile, 8);
+          r = 96 + k; g = 132 + k; b = 74 + k / 2;
+        }
+        break;
+      }
+      case 7: { /* cracked bricks */
+        bool mortar = (y % 8 == 0);
+        bool vert = (x % 16 == (y / 8 % 2 ? 8 : 0));
+        if (mortar || vert) { r = 112 + j; g = 112 + j; b = 108 + j; }
+        else { r = 142 + j; g = 140 + j; b = 136 + j; }
+        if (fox_hashf(x, y, t.tile, 13u) < 0.05f) { r = 70; g = 70; b = 70; }
+        break;
+      }
+      case 8: { /* snow: near white with cold flecks */
+        r = 236 + j / 2; g = 240 + j / 2; b = 246 + j / 2;
+        if (fox_hashf(x, y, t.tile, 19u) < 0.05f) { r = 206; g = 216; b = 230; }
+        break;
+      }
+      default: { /* clay: pale blue-grey mud */
+        r = 162 + j; g = 168 + j; b = 180 + j;
+        if (fox_hashf(x, y, t.tile, 23u) < 0.08f) { r = 138; g = 144; b = 156; }
+        break;
+      }
+      }
+      tpx(t, x, y, r, g, b, 255);
+    }
+  }
+}
+
 static void paint_water(T t) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
@@ -526,6 +607,16 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_V_SAPLING; paint_veg(t, 9);
   t.tile = TL_V_VINE; paint_veg(t, 10);
   t.tile = TL_V_POT; paint_veg(t, 11);
+  t.tile = TL_SANDSTONE; paint_mats(t, 0);
+  t.tile = TL_RED_SANDSTONE; paint_mats(t, 1);
+  t.tile = TL_TERRACOTTA; paint_mats(t, 2);
+  t.tile = TL_MARBLE; paint_mats(t, 3);
+  t.tile = TL_POLISHED_STONE; paint_mats(t, 4);
+  t.tile = TL_MOSSY_STONE; paint_mats(t, 5);
+  t.tile = TL_MOSSY_BRICKS; paint_mats(t, 6);
+  t.tile = TL_CRACKED_BRICKS; paint_mats(t, 7);
+  t.tile = TL_SNOW; paint_mats(t, 8);
+  t.tile = TL_CLAY; paint_mats(t, 9);
   t.tile = TL_LEAVES_BIRCH; paint_leaves_c(t, 122, 168, 84);
   t.tile = TL_WATER; paint_water(t);
   {

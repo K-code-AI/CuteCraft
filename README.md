@@ -66,6 +66,8 @@ each as log, plank, slab, stair and fence, and clear plus stained glass in every
 colour of the wheel, each also as a pane. Placing a block into water replaces the water,
 which is how you drain a pond. A plants shelf adds grasses, ferns, bushes, flowers,
 mushrooms, wall-clinging vines, leaf blocks and flower pots, none of them solid.
+The stone shelf adds sandstone, red sandstone, terracotta, marble, polished stone,
+mossy stone, mossy and cracked bricks, snow and clay.
 
 ## Animals
 
