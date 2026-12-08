@@ -173,6 +173,7 @@ enum BlockShape {
   SHAPE_FULL,
   SHAPE_SLAB,  /* bottom half of the cube */
   SHAPE_CROSS, /* a tuft of alpha-tested blades: grass, flowers */
+  SHAPE_TORCH, /* slim prism body with crossed flame cards above it */
   SHAPE_PANE,  /* a thin plate between the connected sides */
   SHAPE_STAIR, /* bottom half plus a raised half on one side */
   SHAPE_FENCE, /* centre post plus rails to the connected sides */

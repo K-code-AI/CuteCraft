@@ -547,17 +547,25 @@ static void paint_arch(T t, int kind) {
         int r = 156, g = 124, b = 76;
         int j = jitter(x, y, t.tile, 5);
         r += j; g += j; b += j;
-        if (x % 4 == 0) { r -= 8; g -= 8; b -= 8; }
+        /* planks catch light on one edge so the leaf reads as raised boards */
+        if (x % 4 == 0) { r -= 14; g -= 14; b -= 14; }
+        if (x % 4 == 1) { r += 10; g += 10; b += 10; }
         if (x == 1 || x == 30 || y == 1 || y == 30) { r = 110; g = 84; b = 50; }
         else if (x == 4 || x == 27 || y == 4 || y == 27) { r = 128; g = 100; b = 62; }
         if (kind == 1) {
           int dx = x - 25, dy = y - 17;
           if (dx * dx + dy * dy <= 5) { r = 70; g = 52; b = 30; }
+          if (dx * dx + (dy + 1) * (dy + 1) <= 9 && dy > 0) { r = 120; g = 96; b = 60; }
+          if (y == 22 || y == 23) { r -= 10; g -= 10; b -= 10; }
         } else {
           if (x >= 9 && x <= 22 && y >= 5 && y <= 16) {
             if (x == 9 || x == 22 || y == 5 || y == 16) { r = 110; g = 84; b = 50; }
-            else { r = 148; g = 166; b = 178; }
+            else if (x == 15 || x == 16 || y == 10) { r = 110; g = 84; b = 50; }
+            else { /* sky panes, lighter toward the top */
+              r = 132 + (16 - y); g = 158 + (16 - y) / 2; b = 178 + (16 - y) / 2;
+            }
           }
+          if (y == 17 && x >= 8 && x <= 23) { r -= 16; g -= 16; b -= 16; }
           if (y == 22) { r -= 10; g -= 10; b -= 10; }
         }
         tpx(t, x, y, r, g, b, 255);
@@ -573,8 +581,17 @@ static void paint_arch(T t, int kind) {
       int r = 148, g = 116, b = 70;
       int j = jitter(x, y, t.tile, 5);
       r += j; g += j; b += j;
-      if (rail) { r -= 24; g -= 20; b -= 14; }
-      if (bar && x % 8 == 3) { r -= 12; g -= 10; b -= 8; }
+      if (rail) {
+        r -= 24; g -= 20; b -= 14;
+        if (y == 5 || y == 23) { r += 22; g += 18; b += 12; }
+        if (y == 8 || y == 26) { r -= 18; g -= 16; b -= 12; }
+      }
+      if (bar && x % 8 == 0) { r += 16; g += 14; b += 10; }
+      if (bar && x % 8 == 3) { r -= 16; g -= 14; b -= 10; }
+      /* bolt heads where the rails cross the bars */
+      if (bar && (x % 8 == 1 || x % 8 == 2) && (y == 6 || y == 7 || y == 24 || y == 25)) {
+        r -= 34; g -= 28; b -= 20;
+      }
       tpx(t, x, y, r, g, b, 255);
     }
 }
@@ -588,49 +605,70 @@ static void paint_deco(T t, int kind) {
       int r = 0, g = 0, b = 0, a = 0;
       float n = fox_hashf(x, y, t.tile, 313u);
       if (kind == 0) {
-        /* torch: stick low, flame high */
+        /* torch: grained stick low, teardrop flame high. The stick column
+         * and flame band are the rects mesh_torch samples, so keep them put. */
         if (x >= 14 && x <= 17 && y >= 12) {
           r = 112; g = 82; b = 52; a = 255;
-          if (x == 14) { r -= 22; g -= 16; b -= 10; }
+          if (x == 14) { r -= 24; g -= 18; b -= 12; }
+          if (x == 17) { r -= 30; g -= 22; b -= 14; }
+          if (n < 0.14f) { r -= 16; g -= 12; b -= 8; }
         }
-        if (x >= 13 && x <= 18 && y >= 6 && y <= 12) {
+        int fw = (y == 6) ? 0 : (y <= 8) ? 1 : (y <= 10) ? 2 : 1;
+        if (y >= 6 && y <= 11 && x >= 15 - fw && x <= 16 + fw) {
+          if ((y == 9 || y == 10) && (x == 13 || x == 18) && n < 0.5f) continue;
           r = 252; g = 176; b = 56; a = 255;
-          if (x >= 15 && x <= 16 && y >= 8) { r = 255; g = 226; b = 120; }
+          if (x >= 15 && x <= 16 && y >= 7 && y <= 9) { r = 255; g = 226; b = 120; }
         }
       } else if (kind == 1) {
-        /* candle: pale body, small flame */
+        /* candle: wax body with drips, short wick, teardrop flame */
         if (x >= 12 && x <= 19 && y >= 10) {
           r = 236; g = 230; b = 218; a = 255;
-          if (n < 0.10f) { r -= 18; g -= 18; b -= 16; }
+          if (n < 0.08f) { r -= 14; g -= 14; b -= 12; }
           if (x == 12) { r -= 24; g -= 24; b -= 22; }
+          if (x == 19) { r -= 20; g -= 20; b -= 18; }
+          if ((x == 13 || x == 18) && n < 0.12f && y < 20) { r += 10; g += 10; b += 10; }
         }
         if (x >= 15 && x <= 16 && y >= 8 && y <= 9) { r = 60; g = 46; b = 34; a = 255; }
-        if (x >= 14 && x <= 17 && y >= 3 && y <= 7) {
+        int fw = (y == 3) ? 0 : (y <= 7) ? 1 : 0;
+        if (y >= 3 && y <= 8 && x >= 15 - fw && x <= 16 + fw) {
           r = 252; g = 190; b = 70; a = 255;
-          if (x >= 15 && x <= 16 && y >= 4) { r = 255; g = 230; b = 130; }
+          if (x >= 15 && x <= 16 && y >= 4 && y <= 6) { r = 255; g = 230; b = 130; }
         }
       } else if (kind == 2) {
-        /* lantern: dark cage with a warm core */
+        /* lantern: iron cage over a glowing core that falls off to the bars */
         if (x >= 7 && x <= 24 && y >= 5 && y <= 27) {
-          r = 255; g = 198; b = 104; a = 255;
-          if (n < 0.12f) { r -= 20; g -= 22; b -= 26; }
-          if (x == 7 || x == 24 || y == 5 || y == 27 || x == 15 || x == 16 || y == 15 || y == 16) {
-            r = 66; g = 54; b = 42;
+          float dx = (x < 16 ? 16 - x : x - 15) / 9.0f;
+          float dy = (y < 16 ? 16 - y : y - 15) / 12.0f;
+          float d = (dx + dy) * 0.5f;
+          r = 255; g = 214 - (int)(58 * d); b = 128 - (int)(76 * d); a = 255;
+          if (n < 0.08f) { g += 8; b += 10; }
+          if (x == 7 || x == 24 || y == 5 || y == 27 || x == 15 || x == 16) {
+            r = 62; g = 50; b = 40;
           }
         }
-        if (x >= 9 && x <= 22 && y >= 2 && y <= 4) { r = 66; g = 54; b = 42; a = 255; }
-        if (x >= 14 && x <= 17 && y == 0) { r = 66; g = 54; b = 42; a = 255; }
+        if (x >= 9 && x <= 22 && y >= 2 && y <= 4) { r = 62; g = 50; b = 40; a = 255; }
+        if (x >= 14 && x <= 17 && y <= 1) { r = 62; g = 50; b = 40; a = 255; }
+        if (x >= 15 && x <= 16 && y == 0) { r = 96; g = 82; b = 64; a = 255; }
       } else if (kind == 3) {
-        /* street lamp: slim pole, glowing head */
-        if (x >= 14 && x <= 17 && y >= 13) {
+        /* street lamp: iron pole with a flared base, caged glowing head */
+        if (x >= 14 && x <= 17 && y >= 13 && y <= 27) {
           r = 74; g = 76; b = 82; a = 255;
-          if (x == 14) { r -= 16; g -= 16; b -= 16; }
+          if (x == 14) { r += 18; g += 18; b += 18; }
+          if (x == 17) { r -= 22; g -= 22; b -= 22; }
         }
+        if (y >= 28 && x >= 12 && x <= 19) { r = 62; g = 62; b = 68; a = 255; }
         if (x >= 9 && x <= 22 && y >= 3 && y <= 13) {
-          r = 255; g = 212; b = 122; a = 255;
-          if (n < 0.10f) { r -= 18; g -= 20; b -= 24; }
-          if (x == 9 || x == 22 || y == 3 || y == 13) { r = 66; g = 60; b = 52; }
+          float dx = (x < 16 ? 16 - x : x - 15) / 7.0f;
+          float dy = (y < 8 ? 8 - y : y - 7) / 6.0f;
+          float d = (dx + dy) * 0.5f;
+          r = 255; g = 222 - (int)(52 * d); b = 140 - (int)(70 * d); a = 255;
+          if (n < 0.08f) { g += 6; }
+          if (x == 9 || x == 22 || y == 3 || y == 13 || x == 15 || x == 16) {
+            r = 62; g = 56; b = 50;
+          }
         }
+        if (x >= 8 && x <= 23 && y == 2) { r = 62; g = 56; b = 50; a = 255; }
+        if (x >= 15 && x <= 16 && y <= 1) { r = 62; g = 56; b = 50; a = 255; }
       } else if (kind == 4) {
         /* carpet: woven red wool */
         r = 172; g = 62; b = 52; a = 255;

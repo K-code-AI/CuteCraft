@@ -304,6 +304,79 @@ static bool mesh_tuft(const World *w, MeshList *dst, int wx, int y, int wz, int 
   return ok;
 }
 
+/* Torches and candles are small objects, not cards: a slim prism for the
+ * stick or wax body with a capped top, and a pair of crossed flame cards
+ * above it, so both read as objects from every side. UV rects pull the body
+ * and flame regions out of the tile instead of stretching the whole image. */
+typedef struct {
+  float hw;                  /* half width of the body prism */
+  float body_h;              /* top of the body prism */
+  float bs0, bs1, bv0, bv1;  /* body UV rect inside the tile */
+  float f0, f1, fw;          /* flame card base, tip and half width */
+  float fs0, fs1, fv0, fv1;  /* flame UV rect inside the tile */
+} TorchSpec;
+
+static TorchSpec torch_spec(int tile) {
+  TorchSpec sp;
+  if (tile == TL_CANDLE) {
+    sp = (TorchSpec){0.13f, 0.45f, 0.375f, 0.625f, 0.3125f, 1.0f,
+                     0.42f, 0.80f, 0.14f, 0.4375f, 0.5625f, 0.094f, 0.25f};
+  } else {
+    sp = (TorchSpec){0.09f, 0.62f, 0.4375f, 0.5625f, 0.375f, 1.0f,
+                     0.58f, 0.98f, 0.17f, 0.406f, 0.594f, 0.1875f, 0.375f};
+  }
+  return sp;
+}
+
+static bool mesh_torch(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                       Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  (void)w;
+  int t = bi->tile[FACE_YP];
+  TorchSpec sp = torch_spec(t);
+  float shade = lit(bi, 0.95f);
+  bool ok = true;
+
+  /* body prism: one outward quad per side, plus a cap on top */
+  static const float side[4][4] = {{-1, -1, 1, -1}, {1, -1, 1, 1}, {1, 1, -1, 1}, {-1, 1, -1, -1}};
+  for (int f = 0; f < 4; ++f) {
+    Quad q;
+    float ax = 0.5f + side[f][0] * sp.hw, az = 0.5f + side[f][1] * sp.hw;
+    float bx = 0.5f + side[f][2] * sp.hw, bz = 0.5f + side[f][3] * sp.hw;
+    float xs[4] = {ax, bx, bx, ax};
+    float ys[4] = {0, 0, sp.body_h, sp.body_h};
+    float zs[4] = {az, bz, bz, az};
+    uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {1, 1, 0, 0};
+    set_quad(&q, xs, ys, zs, su, sv);
+    ok &= push_quad_rect(dst, lx, y, lz, &q, t, shade, sp.bs0, sp.bs1, sp.bv0, sp.bv1, true);
+  }
+  {
+    Quad q;
+    float h = sp.hw;
+    float xs[4] = {0.5f - h, 0.5f + h, 0.5f + h, 0.5f - h};
+    float ys[4] = {sp.body_h, sp.body_h, sp.body_h, sp.body_h};
+    float zs[4] = {0.5f - h, 0.5f - h, 0.5f + h, 0.5f + h};
+    uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {0, 0, 1, 1};
+    set_quad(&q, xs, ys, zs, su, sv);
+    float sm = (sp.bs0 + sp.bs1) * 0.5f;
+    ok &= push_quad_rect(dst, lx, y, lz, &q, t, shade, sm, sm, sp.bv0, sp.bv0 + 0.05f, false);
+  }
+
+  /* flame: two crossed cards, each sampling the flame region of the tile */
+  for (int f = 0; f < 2; ++f) {
+    Quad q;
+    float d = sp.fw * (f ? 1.0f : 0.0f);
+    float xs[4] = {0.5f - d, 0.5f + d, 0.5f + d, 0.5f - d};
+    float ys[4] = {sp.f0, sp.f0, sp.f1, sp.f1};
+    float zs[4] = {f ? 0.5f - sp.fw : 0.5f, f ? 0.5f + sp.fw : 0.5f,
+                   f ? 0.5f + sp.fw : 0.5f, f ? 0.5f - sp.fw : 0.5f};
+    uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {1, 1, 0, 0};
+    set_quad(&q, xs, ys, zs, su, sv);
+    ok &= push_quad_rect(dst, lx, y, lz, &q, t, shade, sp.fs0, sp.fs1, sp.fv0, sp.fv1, true);
+  }
+  return ok;
+}
+
 /* Vines hang from whichever solid side faces touch them: one quad per
  * connected wall, double-sided so walking through still shows the strands. */
 static bool mesh_vine(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
@@ -771,6 +844,9 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
             break;
           case SHAPE_CROSS:
             ok = mesh_tuft(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_TORCH:
+            ok = mesh_torch(w, dst, wx, y, wz, lx, lz, self);
             break;
           case SHAPE_PANE:
             ok = mesh_pane(w, dst, wx, y, wz, lx, lz, self);
