@@ -914,7 +914,11 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
     /* the two lateral sides of the raised half: their rect is the raised
      * half's own footprint band across the top half of the cell */
     int ra = face_axis[rise];
-    int h = (ra == 0) ? 2 : 0; /* the in-plane horizontal axis */
+    /* The raised half is partial along the rise axis itself, so a lateral
+     * side's rect must span that axis's band (bx/bz), not the full cell
+     * nor the other axis. Picking the other axis tested the rect against
+     * bounds the neighbour was never measured in, silently missing culls. */
+    int h = ra;
     for (int s = 0; s < 4; ++s) {
       int f = sides[s];
       if (f == rise || (rise <= FACE_XM) == (f <= FACE_XM)) continue; /* skip rise axis */
