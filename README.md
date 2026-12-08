@@ -36,7 +36,7 @@ on-screen keyboard and picks size and seed; CONTINUE LAST PLAYED and LOAD WORLD,
 lists the saved worlds newest first, sit above it, and all of them pass through a
 carousel form picker with a turning 3D preview (the form is a session choice, never
 saved). SETTINGS - under the title and in the pause menu - edits every option in
-`cutecraft.cfg` on the device: herd limit, sneak mode, look sensitivity, camera,
+`cutecraft.cfg` on the device: herd limit, sneak mode, auto jump, look sensitivity, camera,
 performance, sound, day length and the key bindings, writing the file on every change. Saves are one
 checksummed binary file per world (`.sav`) in a `saves` directory next to `cutecraft.cfg`; the old
 text-format saves are rejected by design until a release says otherwise. QUITting from the pause menu saves first, then asks
