@@ -99,6 +99,9 @@ void camera_from_player(Camera *cam, const vec3 head, float yaw, float pitch, bo
     cam->focus = v3add(head, m4_dir(yaw, pitch));
     return;
   }
+  /* The orbit turns with the look, pitch included, as it always has; the height
+     default is 0 so at neutral it sits exactly at first-person eye height. The
+     old 0.5 hung the camera at hip height, which read as a butt cam. */
   vec3 back = m4_dir(yaw, pitch);
   vec3 want = v3(head.x - back.x * orbit_dist, head.y + orbit_height - back.y * orbit_dist,
                  head.z - back.z * orbit_dist);

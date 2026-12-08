@@ -139,7 +139,7 @@ void cfg_defaults(Config *c) {
   c->dpad_look = false;
   c->fov_deg = 72.0f;
   c->third_dist = 3.8f;
-  c->third_height = 1.1f;
+  c->third_height = 0.0f; /* 0 = the orbit sits at first-person eye height */
   c->preset = WP_MEDIUM;
   c->seed = 20231218u;
   c->animal_limit = ANIMAL_LIMIT_DEFAULT;
@@ -261,12 +261,14 @@ bool cfg_load(Config *c, const char *path) {
     else continue;
     applied++;
   }
-  /* One-time nudge: the old default framed the fox's rear end from hip height.
-     A config still on exactly those numbers gets the new framing; anyone who
-     typed the old values on purpose can retune them after this boot. */
-  if (c->third_dist == 2.6f && c->third_height == 0.5f) {
+  /* One-time nudge: the hip-height orbit framed the fox's rear end, and the
+     first fix arched the camera above the head. Both collapse to a level orbit
+     at first-person height; anyone who typed a value on purpose can retune it
+     after this boot. */
+  if ((c->third_dist == 2.6f && c->third_height == 0.5f) ||
+      (c->third_dist == 3.8f && c->third_height == 1.1f)) {
     c->third_dist = 3.8f;
-    c->third_height = 1.1f;
+    c->third_height = 0.0f;
   }
   free(text);
   fox_log("cfg: %s applied (%d options)", path, applied);
@@ -290,7 +292,7 @@ bool cfg_write_template(const char *path) {
       "\n"
       "fov = 72\n"
       "third_dist = 3.8\n"
-      "third_height = 1.1\n"
+      "third_height = 0\n"
       "\n"
       "# world = small | medium | large   (new worlds only, saved worlds keep their size)\n"
       "world = medium\n"
