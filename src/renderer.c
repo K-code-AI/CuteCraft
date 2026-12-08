@@ -475,6 +475,9 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
   float dayness = sky ? sky->day_visible : 1.0f;
   draw_screen_quad(r, TL_SKY_NIGHT, 0, 0, 1, 1, 1, 1, 1, 1);
   draw_screen_quad(r, TL_SKY_DAY, 0, 0, 1, 1, 1, 1, 1, dayness);
+  /* stars, sun and moon are emissive: draw them at full light (restored to the
+   * night level again before the terrain below) */
+  glUniform1f(r->u_light, 1.0f);
   if (dayness < 0.98f) {
     float star_a = (1.0f - dayness);
     draw_star_dome(r, &vp, cam, sky ? sky->day : 0.25f, star_a * star_a);
@@ -500,6 +503,12 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
     draws++;
   }
   draws += 3;
+
+  /* Stars, sun and moon are lights in the sky: the star pass raised uLight to
+   * 1.0 so the night cannot swallow them, and that must not leak into the
+   * terrain. Without this restore, a frame with stars in view drew the whole
+   * world at full brightness - it got brighter exactly when you looked up. */
+  glUniform1f(r->u_light, sky ? sky->light : 1.0f);
 
   /* --- opaque chunks --- */
   glEnable(GL_DEPTH_TEST);
