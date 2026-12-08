@@ -525,6 +525,21 @@ static Block column_block(const World *w, int x, int y, int z, int surf, float r
   return BLK_STONE;
 }
 
+/* Tufts and blossoms scattered over open grass columns. Hashed from the
+ * column coordinates alone, so the mirror in generated_block and the scatter
+ * pass in world_generate_chunk always agree on what stands there. */
+static Block surface_plant(const World *w, int x, int z) {
+  float h = fox_hashf(x, 3, z, w->seed ^ 0x7e6du);
+  if (h < 0.22f) return BLK_SHORT_GRASS;
+  if (h < 0.32f) return BLK_TALL_GRASS;
+  if (h < 0.36f) return BLK_FERN;
+  if (h < 0.38f) return BLK_FLOWER_RED;
+  if (h < 0.40f) return BLK_FLOWER_YELLOW;
+  if (h < 0.41f) return BLK_MUSHROOM_RED;
+  if (h < 0.42f) return BLK_MUSHROOM_BROWN;
+  return BLK_AIR;
+}
+
 /* ---------------------------------------------------------- edit bookkeeping */
 
 /* The block generation would put at this voxel, ignoring every player edit.
@@ -582,6 +597,11 @@ static Block generated_block(const World *w, int x, int y, int z) {
       }
     }
   }
+  /* a tuft on an open grass column; the scatter pass in world_generate_chunk
+   * writes the same rule, so an edit on top of one cancels out cleanly */
+  if (y == surf + 1 && base == BLK_AIR &&
+      generated_block(w, x, surf, z) == BLK_GRASS)
+    return surface_plant(w, x, z);
   return base;
 }
 
@@ -722,6 +742,23 @@ bool world_generate_chunk(World *w, int cx, int cz) {
             if (world_inb(w, bx, by, bz) && world_get(w, bx, by, bz) != BLK_AIR) continue;
             chunk_put(c, w->height, bx - ox, by, bz - oz, p.b, &top);
           }
+    }
+  }
+
+  /* scatter tufts over open grass columns, after trees and boulders so a
+   * trunk or a rock always wins the spot */
+  for (int lx = 0; lx < CHUNK_XZ; ++lx) {
+    int wx = ox + lx;
+    if (wx < 0 || wx >= w->spec->sx) continue;
+    for (int lz = 0; lz < CHUNK_XZ; ++lz) {
+      int wz = oz + lz;
+      if (wz < 0 || wz >= w->spec->sz) continue;
+      int surf = world_surface_y(w, wx, wz);
+      if (surf + 1 >= w->height) continue;
+      if (world_get(w, wx, surf + 1, wz) != BLK_AIR) continue;
+      if (world_get(w, wx, surf, wz) != BLK_GRASS) continue;
+      Block p = surface_plant(w, wx, wz);
+      if (p != BLK_AIR) chunk_put(c, w->height, lx, surf + 1, lz, p, &top);
     }
   }
 
