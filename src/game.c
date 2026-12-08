@@ -118,13 +118,94 @@ static int repeat_step(Repeat *r, bool neg, bool pos, float dt) {
   return 0;
 }
 
-/* The Settings page is two levels. The top keeps it short enough to read on a
- * 640x480 panel: the herd limit, the sneak mode, a door into the keybind sub
- * menu, and the way back out. The sub menu holds the six actions worth
- * remapping on a handheld; PREV/NEXT stay on the d-pad - they pick blocks,
- * and the help screen lists them - so they are not up here. */
-enum { SET_ANIMALS = 0, SET_SNEAK, SET_KEYS, SET_BACK, SET_ROWS };
+/* The Settings page is a stack of pages. The top keeps the things a player
+ * tweaks most - the herd, the sneak mode - and a door into each group; the
+ * groups hold every remaining option in cutecraft.cfg, because the handheld
+ * has no text editor: anything in the file has to be on the page. The keybind
+ * sub menu keeps its own small table plus the capture flow. PREV/NEXT stay on
+ * the d-pad - they pick blocks, and the help screen lists them - so they are
+ * not remappable up here. */
+enum {
+  OP_ANIMALS = 0, OP_FLEE, OP_SNEAK, OP_SENSX, OP_SENSY, OP_DZM, OP_DZL,
+  OP_INVX, OP_INVI, OP_SWAP, OP_DPAD, OP_FOV, OP_TDIST, OP_THEIGH, OP_FPS,
+  OP_SCALE, OP_VDIST, OP_FPSH, OP_SOUND, OP_VOL, OP_DAY, OP_DAYLEN, OP_AUTO,
+};
+enum { SK_DIAL, SK_TOGGLE, SK_CYCLE, SK_SUB, SK_KEYS, SK_BACK };
+enum { PG_MAIN = 0, PG_INPUT, PG_CAMERA, PG_VIDEO, PG_AUDIO, PG_TIME, PG_COUNT };
 enum { SETB_BIND0 = 0, SETB_BIND1, SETB_BIND2, SETB_BIND3, SETB_BIND4, SETB_BIND5, SETB_BACK, SETB_ROWS };
+
+typedef struct {
+  const char *label;
+  uint8_t kind; /* SK_* */
+  uint8_t opt;  /* OP_* for dial / toggle / cycle rows */
+  uint8_t page; /* PG_* for a sub page row */
+} SetRow;
+
+static const SetRow k_pg_main[] = {
+    {"MAX ANIMALS", SK_DIAL, OP_ANIMALS, 0},
+    {"ANIMAL FLEE", SK_CYCLE, OP_FLEE, 0},
+    {"SNEAK", SK_TOGGLE, OP_SNEAK, 0},
+    {"INPUT", SK_SUB, 0, PG_INPUT},
+    {"CAMERA", SK_SUB, 0, PG_CAMERA},
+    {"VIDEO", SK_SUB, 0, PG_VIDEO},
+    {"AUDIO", SK_SUB, 0, PG_AUDIO},
+    {"TIME", SK_SUB, 0, PG_TIME},
+    {"KEYBINDS", SK_KEYS, 0, 0},
+    {"BACK", SK_BACK, 0, 0},
+};
+static const SetRow k_pg_input[] = {
+    {"LOOK SENS X", SK_DIAL, OP_SENSX, 0},
+    {"LOOK SENS Y", SK_DIAL, OP_SENSY, 0},
+    {"DEADZ MOVE", SK_DIAL, OP_DZM, 0},
+    {"DEADZ LOOK", SK_DIAL, OP_DZL, 0},
+    {"INVERT X", SK_TOGGLE, OP_INVX, 0},
+    {"INVERT Y", SK_TOGGLE, OP_INVI, 0},
+    {"SWAP STICKS", SK_TOGGLE, OP_SWAP, 0},
+    {"DPAD LOOK", SK_TOGGLE, OP_DPAD, 0},
+    {"BACK", SK_BACK, 0, 0},
+};
+static const SetRow k_pg_camera[] = {
+    {"FOV", SK_DIAL, OP_FOV, 0},
+    {"3RD DIST", SK_DIAL, OP_TDIST, 0},
+    {"3RD HEIGHT", SK_DIAL, OP_THEIGH, 0},
+    {"BACK", SK_BACK, 0, 0},
+};
+static const SetRow k_pg_video[] = {
+    {"FPS CAP", SK_DIAL, OP_FPS, 0},
+    {"RENDER SCALE", SK_DIAL, OP_SCALE, 0},
+    {"VIEW DIST", SK_DIAL, OP_VDIST, 0},
+    {"SHOW FPS", SK_TOGGLE, OP_FPSH, 0},
+    {"BACK", SK_BACK, 0, 0},
+};
+static const SetRow k_pg_audio[] = {
+    {"SOUND", SK_TOGGLE, OP_SOUND, 0},
+    {"VOLUME", SK_DIAL, OP_VOL, 0},
+    {"BACK", SK_BACK, 0, 0},
+};
+static const SetRow k_pg_time[] = {
+    {"DAY / NIGHT", SK_TOGGLE, OP_DAY, 0},
+    {"DAY LENGTH", SK_DIAL, OP_DAYLEN, 0},
+    {"AUTOSAVE", SK_DIAL, OP_AUTO, 0},
+    {"BACK", SK_BACK, 0, 0},
+};
+static const SetRow *const k_pages[PG_COUNT] = {k_pg_main, k_pg_input, k_pg_camera,
+                                                k_pg_video, k_pg_audio, k_pg_time};
+static const char *const k_page_names[PG_COUNT] = {"SETTINGS", "INPUT", "CAMERA", "VIDEO", "AUDIO", "TIME"};
+#define ARRAY_LEN(a) ((int)(sizeof(a) / sizeof((a)[0])))
+/* k_pages holds pointers, so sizeof on it cannot count rows: the counts live
+ * in their own table. */
+static const int k_page_n[PG_COUNT] = {ARRAY_LEN(k_pg_main), ARRAY_LEN(k_pg_input),
+                                       ARRAY_LEN(k_pg_camera), ARRAY_LEN(k_pg_video),
+                                       ARRAY_LEN(k_pg_audio), ARRAY_LEN(k_pg_time)};
+
+/* Where a row kind sits on the top page, so the keybind sub menu can return
+ * the cursor to it without hard-coding an index the table could move. */
+static int main_row_of(int kind) {
+  for (int i = 0; i < k_page_n[PG_MAIN]; ++i)
+    if (k_pg_main[i].kind == kind) return i;
+  return 0;
+}
+
 static const Action k_set_binds[6] = {ACT_JUMP, ACT_SNEAK, ACT_BREAK, ACT_PLACE, ACT_VIEW, ACT_FLY};
 static const char *k_set_names[6] = {"JUMP", "SNEAK", "BREAK", "PLACE", "VIEW", "FLY"};
 
@@ -137,9 +218,82 @@ static void settings_save(Game *g) {
   say(g, "COULD NOT SAVE SETTINGS");
 }
 
+/* One left/right press on a dial row. Ranges mirror what cfg.c clamps to, so
+ * what the page dials and what the file accepts are the same numbers. */
+static void opt_dial(Game *g, int opt, int h) {
+  switch (opt) {
+  case OP_ANIMALS: cfg.animal_limit = fox_clampi(cfg.animal_limit + h * 2, ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX); break;
+  case OP_SENSX: cfg.look_sens_x = fox_clampf(cfg.look_sens_x + h * 0.1f, 0.5f, 6.0f); break;
+  case OP_SENSY: cfg.look_sens_y = fox_clampf(cfg.look_sens_y + h * 0.1f, 0.5f, 6.0f); break;
+  case OP_DZM: cfg.deadzone_move = fox_clampf(cfg.deadzone_move + h * 0.02f, 0.0f, 0.5f); break;
+  case OP_DZL: cfg.deadzone_look = fox_clampf(cfg.deadzone_look + h * 0.02f, 0.0f, 0.5f); break;
+  case OP_FOV: cfg.fov_deg = fox_clampf(cfg.fov_deg + h, 60.0f, 100.0f); break;
+  case OP_TDIST: cfg.third_dist = fox_clampf(cfg.third_dist + h * 0.2f, 2.0f, 8.0f); break;
+  case OP_THEIGH: cfg.third_height = fox_clampf(cfg.third_height + h * 0.2f, 0.0f, 3.0f); break;
+  case OP_FPS: cfg.fps_cap = fox_clampi(cfg.fps_cap + h * 30, 0, 240); break;
+  case OP_SCALE: cfg.render_scale_pct = fox_clampi(cfg.render_scale_pct + h * 10, 40, 100); break;
+  case OP_VDIST: cfg.view_dist = fox_clampi(cfg.view_dist + h * 8, 0, 256); break;
+  case OP_VOL: cfg.volume_pct = fox_clampi(cfg.volume_pct + h * 5, 0, 100); break;
+  case OP_DAYLEN: cfg.day_length_sec = fox_clampf(cfg.day_length_sec + h * 60.0f, 60.0f, 1200.0f); break;
+  case OP_AUTO: cfg.autosave_sec = fox_clampi(cfg.autosave_sec + h * 30, 0, 600); break;
+  default: return;
+  }
+  settings_save(g);
+  sound_play(&g->snd, SFX_MENU);
+}
+
+/* Toggles and the flee policy take a single step per press: holding a
+ * direction must not rattle a flag back and forth. */
+static void opt_flip(Game *g, int opt) {
+  switch (opt) {
+  case OP_INVX: cfg.invert_x = !cfg.invert_x; break;
+  case OP_INVI: cfg.invert_y = !cfg.invert_y; break;
+  case OP_SWAP: cfg.swap_sticks = !cfg.swap_sticks; break;
+  case OP_DPAD: cfg.dpad_look = !cfg.dpad_look; break;
+  case OP_FPSH: cfg.show_fps = !cfg.show_fps; break;
+  case OP_SOUND: cfg.sound = !cfg.sound; break;
+  case OP_DAY: cfg.day_night = !cfg.day_night; break;
+  case OP_SNEAK: cfg.sneak_hold = !cfg.sneak_hold; break;
+  case OP_FLEE: cfg.animals_flee = (cfg.animals_flee + 1) % FLEE_COUNT; break;
+  default: return;
+  }
+  settings_save(g);
+  sound_play(&g->snd, SFX_MENU);
+}
+
+static void opt_fmt(int opt, char *buf, size_t n) {
+  switch (opt) {
+  case OP_ANIMALS: snprintf(buf, n, "%d", cfg.animal_limit); break;
+  case OP_FLEE: snprintf(buf, n, "%s", flee_name(cfg.animals_flee)); break;
+  case OP_SNEAK: snprintf(buf, n, "%s", cfg.sneak_hold ? "HOLD" : "TOGGLE"); break;
+  case OP_SENSX: snprintf(buf, n, "%.1f", cfg.look_sens_x); break;
+  case OP_SENSY: snprintf(buf, n, "%.1f", cfg.look_sens_y); break;
+  case OP_DZM: snprintf(buf, n, "%.2f", cfg.deadzone_move); break;
+  case OP_DZL: snprintf(buf, n, "%.2f", cfg.deadzone_look); break;
+  case OP_INVX: snprintf(buf, n, "%s", cfg.invert_x ? "ON" : "OFF"); break;
+  case OP_INVI: snprintf(buf, n, "%s", cfg.invert_y ? "ON" : "OFF"); break;
+  case OP_SWAP: snprintf(buf, n, "%s", cfg.swap_sticks ? "ON" : "OFF"); break;
+  case OP_DPAD: snprintf(buf, n, "%s", cfg.dpad_look ? "ON" : "OFF"); break;
+  case OP_FPSH: snprintf(buf, n, "%s", cfg.show_fps ? "ON" : "OFF"); break;
+  case OP_SOUND: snprintf(buf, n, "%s", cfg.sound ? "ON" : "OFF"); break;
+  case OP_DAY: snprintf(buf, n, "%s", cfg.day_night ? "ON" : "OFF"); break;
+  case OP_FOV: snprintf(buf, n, "%d", (int)cfg.fov_deg); break;
+  case OP_TDIST: snprintf(buf, n, "%.1f", cfg.third_dist); break;
+  case OP_THEIGH: snprintf(buf, n, "%.1f", cfg.third_height); break;
+  case OP_FPS: snprintf(buf, n, cfg.fps_cap ? "%d" : "OFF", cfg.fps_cap); break;
+  case OP_SCALE: snprintf(buf, n, "%d", cfg.render_scale_pct); break;
+  case OP_VDIST: snprintf(buf, n, cfg.view_dist ? "%d" : "AUTO", cfg.view_dist); break;
+  case OP_VOL: snprintf(buf, n, "%d", cfg.volume_pct); break;
+  case OP_DAYLEN: snprintf(buf, n, "%.0fs", cfg.day_length_sec); break;
+  case OP_AUTO: snprintf(buf, n, cfg.autosave_sec ? "%ds" : "OFF", cfg.autosave_sec); break;
+  default: snprintf(buf, n, "?"); break;
+  }
+}
+
 static void settings_open(Game *g, GameState ret) {
   g->set_return = ret;
-  g->set_row = SET_ANIMALS;
+  g->set_page = PG_MAIN;
+  g->set_row = 0;
   g->set_sub = false;
   g->set_capture = -1;
   g->state = FOX_SETTINGS;
@@ -169,51 +323,63 @@ static void settings_frame(Game *g, const Intent *in) {
     return;
   }
 
-  int rows = g->set_sub ? SETB_ROWS : SET_ROWS;
   int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
-  if (d) {
-    g->set_row = (g->set_row + d + rows) % rows;
-    sound_play(&g->snd, SFX_MENU);
-  }
-  if (!g->set_sub && g->set_row == SET_ANIMALS) {
-    int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
-    if (h) {
-      cfg.animal_limit = fox_clampi(cfg.animal_limit + h * 2, ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
-      settings_save(g);
+  int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
+  bool edge_h = in->nav_left || in->nav_right;
+  bool pick = in->press[ACT_JUMP] || in->press[ACT_PLACE];
+
+  if (g->set_sub) {
+    /* The keybind page keeps its own short table and the capture flow. */
+    if (d) {
+      g->set_row = (g->set_row + d + SETB_ROWS) % SETB_ROWS;
       sound_play(&g->snd, SFX_MENU);
     }
+    if (pick) {
+      if (g->set_row == SETB_BACK) {
+        g->set_sub = false;
+        g->set_row = main_row_of(SK_KEYS);
+        sound_play(&g->snd, SFX_SELECT);
+      } else {
+        g->set_capture = k_set_binds[g->set_row];
+        sound_play(&g->snd, SFX_SELECT);
+      }
+    }
+    if (in->press[ACT_SNEAK]) {
+      g->set_sub = false;
+      g->set_row = main_row_of(SK_KEYS);
+    }
+    return;
   }
-  /* The sneak mode is a single flip, so it stays on the press edge: holding a
-     direction must not rattle the mode back and forth. */
-  if (!g->set_sub && g->set_row == SET_SNEAK && (in->nav_left || in->nav_right)) {
-    cfg.sneak_hold = !cfg.sneak_hold;
-    settings_save(g);
+
+  const SetRow *rows = k_pages[g->set_page];
+  int n = k_page_n[g->set_page];
+  if (d) {
+    g->set_row = (g->set_row + d + n) % n;
     sound_play(&g->snd, SFX_MENU);
   }
-  if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
-    if (!g->set_sub) {
-      if (g->set_row == SET_KEYS) {
-        g->set_sub = true;
-        g->set_row = SETB_BIND0;
-        sound_play(&g->snd, SFX_SELECT);
-      } else if (g->set_row == SET_BACK) {
-        sound_play(&g->snd, SFX_SELECT);
-        g->state = g->set_return;
-      }
-    } else if (g->set_row == SETB_BACK) {
-      g->set_sub = false;
-      g->set_row = SET_KEYS;
+  const SetRow *r = &rows[g->set_row];
+  if (h && r->kind == SK_DIAL) opt_dial(g, r->opt, h);
+  /* One press one step on toggles and the flee policy; holding must not rattle. */
+  if (edge_h && (r->kind == SK_TOGGLE || r->kind == SK_CYCLE)) opt_flip(g, r->opt);
+  if (pick) {
+    if (r->kind == SK_SUB) {
+      g->set_page = r->page;
+      g->set_row = 0;
       sound_play(&g->snd, SFX_SELECT);
-    } else {
-      g->set_capture = k_set_binds[g->set_row];
+    } else if (r->kind == SK_KEYS) {
+      g->set_sub = true;
+      g->set_row = SETB_BIND0;
       sound_play(&g->snd, SFX_SELECT);
+    } else if (r->kind == SK_BACK) {
+      sound_play(&g->snd, SFX_SELECT);
+      g->state = g->set_return;
     }
   }
   if (in->press[ACT_SNEAK]) {
-    /* B steps one level out: sub menu back to the top, top back to the game. */
-    if (g->set_sub) {
-      g->set_sub = false;
-      g->set_row = SET_KEYS;
+    /* B steps one level out: group back to the top, top back to the game. */
+    if (g->set_page != PG_MAIN) {
+      g->set_page = PG_MAIN;
+      g->set_row = 0;
     } else {
       g->state = g->set_return;
     }
@@ -1053,6 +1219,13 @@ void game_script_settings_sub(Game *g) {
   g->set_row = SETB_BIND0;
 }
 
+/* Open Settings inside a group page (1 input .. 5 time); --test-settings-page. */
+void game_script_settings_page(Game *g, int page) {
+  settings_open(g, FOX_TITLE);
+  g->set_page = fox_clampi(page, 1, PG_TIME);
+  g->set_row = 0;
+}
+
 /* Open NEW WORLD on the custom size rows and wind the sides up past the
  * maximum, so a headless shot shows the clamp holding at CUSTOM_SIDE_MAX.
  * Only --test-sides uses it. */
@@ -1223,10 +1396,18 @@ static void draw_settings(Game *g) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
   hud_rect(h, 0, 0, w, hh, 0.05f, 0.07f, 0.10f, 1.0f);
-  hud_text_centered(h, g->set_sub ? "KEYBINDS" : "SETTINGS", hh / 10, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+
+  char title[48];
+  if (g->set_sub)
+    snprintf(title, sizeof(title), "KEYBINDS");
+  else if (g->set_page == PG_MAIN)
+    snprintf(title, sizeof(title), "SETTINGS");
+  else
+    snprintf(title, sizeof(title), "SETTINGS / %s", k_page_names[g->set_page]);
+  hud_text_centered(h, title, hh / 10, 3, 0.98f, 0.62f, 0.20f, 1.0f);
 
   char buf[96];
-  int rows = g->set_sub ? SETB_ROWS : SET_ROWS;
+  int rows = g->set_sub ? SETB_ROWS : k_page_n[g->set_page];
   int top = hh / 2 - (rows * 22) / 2 + 6;
   for (int i = 0; i < rows; ++i) {
     int y = top + i * 22;
@@ -1240,14 +1421,16 @@ static void draw_settings(Game *g) {
         cfg_bind_label(&cfg.binds[k_set_binds[i]], lbl, sizeof(lbl));
         snprintf(buf, sizeof(buf), "%-6s %s", k_set_names[i], lbl);
       }
-    } else if (i == SET_ANIMALS)
-      snprintf(buf, sizeof(buf), "MAX ANIMALS %d", cfg.animal_limit);
-    else if (i == SET_SNEAK)
-      snprintf(buf, sizeof(buf), "SNEAK   %s", cfg.sneak_hold ? "HOLD" : "TOGGLE");
-    else if (i == SET_KEYS)
-      snprintf(buf, sizeof(buf), "KEYBINDS");
-    else
-      snprintf(buf, sizeof(buf), "BACK");
+    } else {
+      const SetRow *r = &k_pages[g->set_page][i];
+      if (r->kind == SK_DIAL || r->kind == SK_TOGGLE || r->kind == SK_CYCLE) {
+        char val[32];
+        opt_fmt(r->opt, val, sizeof(val));
+        snprintf(buf, sizeof(buf), "%-13s %s", r->label, val);
+      } else {
+        snprintf(buf, sizeof(buf), "%s", r->label);
+      }
+    }
     if (i == g->set_row) {
       int rw = hud_text_width(buf, 2) + 24;
       hud_rect(h, (w - rw) / 2, y - 3, rw, 17, 0.85f, 0.55f, 0.16f, 0.9f);

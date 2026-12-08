@@ -26,15 +26,17 @@ out.ppm`, `--make-config` to write a starting `cutecraft.cfg`, `--help` for the 
 For checking effects without a pad: `--test-fx` pulls the block out from under the player
 every few frames, so a headless shot catches the chips mid-flight, `--test-quit` opens
 the exit question so the confirm dialog can be screenshotted, `--test-menu` (with
-`--test-kb` for the keyboard) opens the NEW WORLD page, `--test-settings` and
-`--test-settings-sub` open the Settings page, and `--test-loadw` opens LOAD WORLD.
+`--test-kb` for the keyboard) opens the NEW WORLD page, `--test-settings`,
+`--test-settings-sub` and `--test-settings-page N` open the Settings page (N = 1 input,
+2 camera, 3 video, 4 audio, 5 time), and `--test-loadw` opens LOAD WORLD.
 
 Without `--world` the game opens on a title screen: NEW WORLD names the world on an
 on-screen keyboard and picks size and seed; CONTINUE LAST PLAYED and LOAD WORLD, which
 lists the saved worlds newest first, sit above it, and all of them pass through a
 carousel form picker with a turning 3D preview (the form is a session choice, never
-saved). SETTINGS - under the title and in the pause menu - changes the herd limit, the
-sneak mode and the key bindings, writing `cutecraft.cfg` on every change. Saves are plain
+saved). SETTINGS - under the title and in the pause menu - edits every option in
+`cutecraft.cfg` on the device: herd limit, sneak mode, look sensitivity, camera,
+performance, sound, day length and the key bindings, writing the file on every change. Saves are plain
 text files, one per world, in a `saves` directory next to `cutecraft.cfg`; an older
 single `cutecraft-save.txt` is migrated there on first run. QUITting from the pause menu saves first, then asks
 whether to return to the title or close the game; the world also autosaves every

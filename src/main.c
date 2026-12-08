@@ -36,6 +36,7 @@ typedef struct {
   bool test_model;   /* open the form picker so headless shots can see it */
   bool test_settings; /* open the Settings page so headless shots can see it */
   bool test_settings_sub; /* Settings, already inside the keybinds sub menu */
+  int test_settings_page;  /* open Settings inside group 1..5 for headless shots */
   bool test_sides;   /* NEW WORLD with the custom sides wound to the maximum */
   bool test_loadw;   /* open the LOAD WORLD page so headless shots can see it */
   int species;       /* --species N: start in that form, for shots and QA */
@@ -73,6 +74,7 @@ static void usage(const char *argv0) {
          "  --test-model           open the form picker\n"
          "  --test-settings        open the Settings page\n"
          "  --test-settings-sub    Settings, inside the keybinds sub menu\n"
+         "  --test-settings-page N Settings, inside group N (1 input .. 5 time)\n"
          "  --test-sides           NEW WORLD custom sizes at the 512 clamp\n"
          "  --test-loadw           open the LOAD WORLD page\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox)\n"
@@ -150,6 +152,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-model")) o->test_model = true;
     else if (!strcmp(a, "--test-settings")) o->test_settings = true;
     else if (!strcmp(a, "--test-settings-sub")) o->test_settings_sub = true;
+    else if (!strcmp(a, "--test-settings-page") && nxt) o->test_settings_page = atoi(nxt), i++;
     else if (!strcmp(a, "--test-sides")) o->test_sides = true;
     else if (!strcmp(a, "--test-loadw")) o->test_loadw = true;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
@@ -426,6 +429,8 @@ int main(int argc, char **argv) {
     if (opt.test_settings && frame == 2 && game.state == FOX_TITLE) game_script_settings(&game);
     if (opt.test_settings_sub && frame == 2 && game.state == FOX_TITLE)
       game_script_settings_sub(&game);
+    if (opt.test_settings_page > 0 && frame == 2 && game.state == FOX_TITLE)
+      game_script_settings_page(&game, opt.test_settings_page);
     if (opt.test_sides && frame == 2 && game.state == FOX_TITLE) game_script_nw_sides_max(&game);
     if (opt.test_loadw && frame == 2 && game.state == FOX_TITLE) game_script_loadw(&game);
 

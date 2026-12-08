@@ -89,12 +89,16 @@ play (`autosave` in `cutecraft.cfg`, in seconds, `0` disables).
 
 ## Settings page
 
-SETTINGS sits under the title and in the pause menu. The top level is MAX ANIMALS, SNEAK,
-KEYBINDS and BACK: left / right on MAX ANIMALS changes the herd limit (0 to 50), on SNEAK
-it flips between toggle and hold crouching, and `A` on
-KEYBINDS opens the sub menu of the six rebindable actions. In the sub menu each row
-shows its current binding; `A` starts a capture and the next button or key you press
-becomes the new binding (`START` cancels the capture, `B` goes back). Every change is
+SETTINGS sits under the title and in the pause menu, and everything in `cutecraft.cfg`
+is editable on it - the handheld has no text editor, so the page is the only place to
+change them. The top level is MAX ANIMALS (0 to 50), ANIMAL FLEE, SNEAK (toggle or hold
+crouching), then a door into each group - INPUT (look sensitivity, dead zones, invert,
+swap sticks, d-pad look), CAMERA (field of view, third-person distance and height),
+VIDEO (fps cap, render scale, view distance, fps counter), AUDIO (sound, volume) and
+TIME (day / night, day length, autosave) - plus KEYBINDS and BACK. Left / right steps
+dials, flips toggles and cycles the flee policy; holding a dial keeps it running.
+KEYBINDS opens the six rebindable actions: `A` starts a capture and the next button or
+key you press becomes the new binding (`START` cancels, `B` goes back). Every change is
 written to `cutecraft.cfg` at once, so the page and the file never disagree.
 
 ## Rebinding

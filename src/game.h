@@ -102,9 +102,10 @@ typedef struct {
   int draws_last_frame;
   int tris_last_frame;
 
-  /* Settings page: cursor over ANIMALS / six binds / BACK, and the action whose
-   * button is being captured (-1 when idle). set_return remembers whether the
-   * page was opened from the title or from the pause menu. */
+  /* Settings page: which page is open (PG_MAIN or a group), the cursor row on
+   * it, the action whose button is being captured (-1 when idle). set_return
+   * remembers whether the page was opened from the title or from the pause. */
+  int set_page;
   int set_row;
   int set_capture;
   bool set_sub;       /* true while the keybind sub menu is open */
@@ -136,6 +137,7 @@ void game_script_model(Game *g);
 /* Open the Settings page; only --test-settings uses it. */
 void game_script_settings(Game *g);
 void game_script_settings_sub(Game *g);
+void game_script_settings_page(Game *g, int page);
 void game_script_loadw(Game *g);
 void game_script_nw_sides_max(Game *g);
 
