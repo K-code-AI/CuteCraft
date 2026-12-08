@@ -43,6 +43,7 @@ typedef struct {
   float x, y, z;         /* centre */
   float hx, hy, hz;      /* half extents */
   float yaw;             /* rotation around y, radians */
+  float pitch;           /* tilt around the local x axis, radians (head pitch) */
   int tile;
   float r, g, b, a;
 } BoxInst;

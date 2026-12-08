@@ -389,6 +389,10 @@ static void build_animals_demo(Game *g, bool close) {
     a->head_pitch = 0;
     a->state = ASTATE_IDLE;
     a->state_t = 999;
+    /* hold a few head poses so one shot shows eyes at look-up and graze */
+    if (i == 3) a->head_pitch = -0.7f; /* fox grazing */
+    if (i == 5) a->head_pitch = 0.6f;  /* wolf looking up */
+    if (i == 6) a->head_pitch = 1.0f;  /* panda looking well up */
     a->scale = 1.0f;
     a->fly_y = 0;
     a->salt = (uint32_t)i * 7919u;

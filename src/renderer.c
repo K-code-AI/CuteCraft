@@ -1,6 +1,7 @@
 #include "renderer.h"
 #include "atlas.h"
 #include "cfg.h"
+#include "mesher.h"
 #include "player.h"
 #include "font.h"
 #include "gl.h"
@@ -785,9 +786,9 @@ int renderer_draw_highlight(Renderer *r, const mat4 *mvp, const vec3 *eye, const
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glDisable(GL_CULL_FACE); /* half the ribbons wind backwards by construction */
   glBindBuffer(GL_ARRAY_BUFFER, r->quad_vbo);
-  glBufferData(GL_ARRAY_BUFFER, sizeof(quads), quads, GL_DYNAMIC_DRAW);
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(n * sizeof(QuadVertex)), quads, GL_DYNAMIC_DRAW);
   bind_quad_attrs(r);
-  glDrawArrays(GL_TRIANGLES, 0, 72);
+  glDrawArrays(GL_TRIANGLES, 0, n);
   glEnable(GL_CULL_FACE);
   glDisable(GL_BLEND);
   return 1;

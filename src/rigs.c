@@ -72,6 +72,7 @@ static int push(BoxInst *out, int n, int max, const RigFrame *f, float px, float
   b->hy = hy * f->s;
   b->hz = hz * f->s;
   b->yaw = f->yaw;
+  b->pitch = 0;
   b->tile = tile;
   b->r = b->g = b->b = b->a = 1.0f;
   return n;
@@ -90,6 +91,7 @@ static int push_h(BoxInst *out, int n, int max, const RigFrame *f, float pitch, 
   b->hy = hy * f->s;
   b->hz = hz * f->s;
   b->yaw = f->yaw;
+  b->pitch = pitch; /* turn the box with the head, not just slide it */
   b->tile = tile;
   b->r = b->g = b->b = b->a = 1.0f;
   return n;
