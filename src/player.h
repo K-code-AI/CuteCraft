@@ -29,6 +29,7 @@ typedef struct {
   bool sneak_locked; /* the pressed-and-released half of `sneak`: crouching is a mode */
   float walk_phase;
   float speed01; /* 0..1 of walking speed, drives the leg animation */
+  float lift_to; /* feet target while a half-block step lifts us; -1 when idle */
 
   int hotbar[HOTBAR_SLOTS];
   int sel;

@@ -140,7 +140,7 @@ static int repeat_step(Repeat *r, bool neg, bool pos, float dt) {
 enum {
   OP_ANIMALS = 0, OP_FLEE, OP_SNEAK, OP_SENSX, OP_SENSY, OP_DZM, OP_DZL,
   OP_INVX, OP_INVI, OP_SWAP, OP_DPAD, OP_FOV, OP_TDIST, OP_THEIGH, OP_FPS,
-  OP_SCALE, OP_VDIST, OP_FPSH, OP_SOUND, OP_VOL, OP_DAY, OP_DAYLEN, OP_AUTO,
+  OP_SCALE, OP_VDIST, OP_FPSH, OP_SOUND, OP_VOL, OP_DAY, OP_DAYLEN, OP_AUTO, OP_AUTOJ,
 };
 enum { SK_DIAL, SK_TOGGLE, SK_CYCLE, SK_SUB, SK_KEYS, SK_BACK };
 enum { PG_MAIN = 0, PG_INPUT, PG_CAMERA, PG_VIDEO, PG_AUDIO, PG_TIME, PG_COUNT };
@@ -160,6 +160,7 @@ static const SetRow k_pg_main[] = {
     {"MAX ANIMALS", SK_DIAL, OP_ANIMALS, 0},
     {"ANIMAL FLEE", SK_CYCLE, OP_FLEE, 0},
     {"SNEAK", SK_TOGGLE, OP_SNEAK, 0},
+    {"AUTO JUMP", SK_TOGGLE, OP_AUTOJ, 0},
     {"INPUT", SK_SUB, 0, PG_INPUT},
     {"CAMERA", SK_SUB, 0, PG_CAMERA},
     {"VIDEO", SK_SUB, 0, PG_VIDEO},
@@ -275,6 +276,7 @@ static void opt_flip(Game *g, int opt) {
   case OP_SOUND: cfg.sound = !cfg.sound; break;
   case OP_DAY: cfg.day_night = !cfg.day_night; break;
   case OP_SNEAK: cfg.sneak_hold = !cfg.sneak_hold; break;
+  case OP_AUTOJ: cfg.auto_jump = !cfg.auto_jump; break;
   case OP_FLEE: cfg.animals_flee = (cfg.animals_flee + 1) % FLEE_COUNT; break;
   default: return;
   }
@@ -287,6 +289,7 @@ static void opt_fmt(int opt, char *buf, size_t n) {
   case OP_ANIMALS: snprintf(buf, n, "%d", cfg.animal_limit); break;
   case OP_FLEE: snprintf(buf, n, "%s", flee_label(cfg.animals_flee)); break;
   case OP_SNEAK: snprintf(buf, n, "%s", cfg.sneak_hold ? "HOLD" : "TOGGLE"); break;
+  case OP_AUTOJ: snprintf(buf, n, "%s", cfg.auto_jump ? "ON" : "OFF"); break;
   case OP_SENSX: snprintf(buf, n, "%.1f", cfg.look_sens_x); break;
   case OP_SENSY: snprintf(buf, n, "%.1f", cfg.look_sens_y); break;
   case OP_DZM: snprintf(buf, n, "%.2f", cfg.deadzone_move); break;

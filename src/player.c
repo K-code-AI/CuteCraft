@@ -10,6 +10,7 @@
 #define JUMP_VEL 7.8f
 #define MAX_FALL 42.0f
 #define BODY_TURN 8.0f /* rad/s the model spends catching up with the crosshair */
+#define STEP_LIFT_SPEED 3.0f /* blocks/s: the rate a half-block step lifts the feet */
 #define STAND_SPEED 0.08f /* blocks/s: below this the fox is standing, not walking */
 
 static bool box_blocked(const World *w, vec3 p) {
@@ -64,6 +65,7 @@ void player_init(Player *p, const World *w) {
   p->sneak_locked = false;
   p->walk_phase = 0.0f;
   p->speed01 = 0.0f;
+  p->lift_to = -1.0f;
   p->sel = 0;
   p->has_target = false;
   p->target = BLK_AIR;
@@ -100,12 +102,38 @@ void player_update_target(Player *p, const World *w) {
   player_update_target_view(p, w, player_eye(p), player_look(p), P_REACH);
 }
 
-static bool try_step_up(Player *p, const World *w, float nx, float nz) {
-  if (!p->on_ground || p->flying) return false;
-  vec3 up = v3(nx, p->pos.y + 1.02f, nz);
-  if (box_blocked(w, up)) return false;
-  p->pos = up;
-  return true;
+/* How far the ground ahead rises, in blocks, or 0 when it does not. *walk comes
+ * back set when the rise is a half-block step - a slab top, a stair's open half,
+ * the ledge behind a stair's rise - which the feet climb smoothly at
+ * STEP_LIFT_SPEED in every case, setting or not setting `auto_jump`. A full-block
+ * step clears *walk: it obeys `auto_jump`, hopping when on and staying a wall
+ * when off. The old code snapped the feet up a flat 1.02 for any obstruction,
+ * which read as a teleport and overshot half-block tops by half a block. */
+static float step_height(const Player *p, const World *w, float nx, float nz, bool *walk) {
+  if (!p->on_ground || p->flying || p->lift_to > p->pos.y) return 0.0f;
+  *walk = false;
+  if (!box_blocked(w, v3(nx, p->pos.y + 0.5f, nz))) {
+    /* an open band this low can only mean a slab or a stair bottom below it,
+     * so the lift always has something to stand on */
+    *walk = true;
+    return 0.5f;
+  }
+  if (box_blocked(w, v3(nx, p->pos.y + 1.0f, nz))) return 0.0f;
+  /* The top is one block up: a stair makes it a rise you walk, a full cube is
+   * the step `auto_jump` governs. */
+  int cy = (int)floorf(p->pos.y + 0.999f);
+  int x0 = (int)floorf(nx - P_HALF_W + 0.001f), x1 = (int)floorf(nx + P_HALF_W - 0.001f);
+  int z0 = (int)floorf(nz - P_HALF_W + 0.001f), z1 = (int)floorf(nz + P_HALF_W - 0.001f);
+  for (int z = z0; z <= z1; ++z)
+    for (int x = x0; x <= x1; ++x) {
+      const BlockInfo *bi = &k_blocks[world_get(w, x, cy, z)];
+      if (bi->solid && bi->shape == SHAPE_STAIR) {
+        *walk = true;
+        return 1.0f;
+      }
+    }
+  if (!cfg.auto_jump) return 0.0f;
+  return 1.0f;
 }
 
 void player_update(Player *p, const World *w, const Intent *in, float dt) {
@@ -156,40 +184,71 @@ void player_update(Player *p, const World *w, const Intent *in, float dt) {
 
   /* --- vertical --- */
   if (p->flying) {
+    p->lift_to = -1.0f; /* flight abandons any step lift in progress */
     float vy = 0.0f;
     if (in->act[ACT_JUMP]) vy += FLY_SPEED * 0.75f;
     if (in->act[ACT_SNEAK]) vy -= FLY_SPEED * 0.75f;
     p->vel.y += (vy - p->vel.y) * fox_clampf(18.0f * dt, 0.0f, 1.0f);
+  } else if (in->press[ACT_JUMP] && p->on_ground) {
+    p->vel.y = JUMP_VEL;
+    p->on_ground = false;
+    /* Jumping stands you up: the crouch lock used to survive a jump, so
+     * the fox sailed off still crouched. */
+    p->sneak_locked = false;
+    p->lift_to = -1.0f; /* and a jump abandons any lift still in flight */
+  } else if (p->lift_to > p->pos.y) {
+    /* A half-block step climbs at a fixed rate instead of snapping: the feet
+     * rise while the horizontal collision below keeps doing its job. */
+    float d = p->lift_to - p->pos.y, rise = STEP_LIFT_SPEED * dt;
+    p->pos.y += d <= rise ? d : rise;
+    if (p->pos.y >= p->lift_to - 0.0001f) {
+      p->pos.y = p->lift_to;
+      p->lift_to = -1.0f;
+    }
+    p->vel.y = 0.0f;
   } else {
     p->vel.y -= GRAVITY * dt;
     if (p->vel.y < -MAX_FALL) p->vel.y = -MAX_FALL;
-    if (in->press[ACT_JUMP] && p->on_ground) {
-      p->vel.y = JUMP_VEL;
-      p->on_ground = false;
-      /* Jumping stands you up: the crouch lock used to survive a jump, so
-       * the fox sailed off still crouched. */
-      p->sneak_locked = false;
-    }
   }
 
   /* --- integrate with per-axis voxel collision --- */
   vec3 np = p->pos;
   np.x += p->vel.x * dt;
   if (box_blocked(w, np)) {
-    if (try_step_up(p, w, np.x, p->pos.z)) {
+    bool walk;
+    float h = step_height(p, w, np.x, p->pos.z, &walk);
+    if (h > 0.0f) {
+      if (walk)
+        p->lift_to = p->pos.y + h; /* climb it smoothly from the next frame on */
+      else {
+        p->vel.y = JUMP_VEL; /* the auto-jump hop: a real arc, not a teleport */
+        p->on_ground = false;
+      }
       np = p->pos;
-    } else {
+    } else if (p->vel.y <= 0.0f) {
       np.x = p->pos.x;
       p->vel.x = 0.0f;
+    } else {
+      np.x = p->pos.x; /* rising over the step: keep the push for the hop */
     }
   }
   np.z += p->vel.z * dt;
   if (box_blocked(w, np)) {
-    if (try_step_up(p, w, p->pos.x, np.z)) {
+    bool walk;
+    float h = step_height(p, w, p->pos.x, np.z, &walk);
+    if (h > 0.0f) {
+      if (walk)
+        p->lift_to = p->pos.y + h;
+      else {
+        p->vel.y = JUMP_VEL;
+        p->on_ground = false;
+      }
       np = p->pos;
-    } else {
+    } else if (p->vel.y <= 0.0f) {
       np.z = p->pos.z;
       p->vel.z = 0.0f;
+    } else {
+      np.z = p->pos.z; /* rising over the step: keep the push for the hop */
     }
   }
   np.y += p->vel.y * dt;

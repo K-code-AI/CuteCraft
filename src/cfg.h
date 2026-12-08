@@ -117,6 +117,7 @@ typedef struct {
   bool invert_y, invert_x, swap_sticks;
   bool dpad_look;                 /* dpad also rotates the view (no analog stick) */
   bool sneak_hold;                /* 1: crouch while held; 0: one press toggles it */
+  bool auto_jump;                 /* 1: walk up a full-block step; 0: it takes a jump */
 
   /* camera */
   float fov_deg;

@@ -151,6 +151,7 @@ void cfg_defaults(Config *c) {
   c->swap_sticks = false;
   c->dpad_look = false;
   c->sneak_hold = false;
+  c->auto_jump = true;
   c->fov_deg = 72.0f;
   c->third_dist = 3.8f;
   c->third_height = 0.0f; /* 0 = the orbit sits at first-person eye height */
@@ -256,6 +257,7 @@ bool cfg_load(Config *c, const char *path) {
     else if (!strcmp(key, "swap_sticks")) c->swap_sticks = parse_bool(val, c->swap_sticks);
     else if (!strcmp(key, "dpad_look")) c->dpad_look = parse_bool(val, c->dpad_look);
     else if (!strcmp(key, "sneak_hold")) c->sneak_hold = parse_bool(val, c->sneak_hold);
+    else if (!strcmp(key, "auto_jump")) c->auto_jump = parse_bool(val, c->auto_jump);
     else if (!strcmp(key, "fov")) c->fov_deg = (float)atof(val);
     else if (!strcmp(key, "third_dist")) c->third_dist = (float)atof(val);
     else if (!strcmp(key, "third_height")) c->third_height = (float)atof(val);
@@ -307,6 +309,9 @@ bool cfg_write_template(const char *path) {
       "dpad_look = 0\n"
       "# sneak_hold 1 crouches only while the button is held; 0 makes one press toggle it.\n"
       "sneak_hold = 0\n"
+      "# auto_jump 1 walks up a full-block step without pressing jump; 0 makes you jump.\n"
+      "# Half-block steps (slabs, stairways) are walkable either way.\n"
+      "auto_jump = 1\n"
       "\n"
       "fov = 72\n"
       "third_dist = 3.8\n"
@@ -432,6 +437,7 @@ bool cfg_save(const Config *c, const char *path) {
          "swap_sticks = %d\n"
          "dpad_look = %d\n"
          "sneak_hold = %d\n"
+         "auto_jump = %d\n"
          "\n"
          "fov = %g\n"
          "third_dist = %g\n"
@@ -454,7 +460,8 @@ bool cfg_save(const Config *c, const char *path) {
          "autosave = %d\n"
          "show_fps = %d\n",
          c->look_sens_x, c->look_sens_y, c->deadzone_move, c->deadzone_look, c->invert_y,
-         c->invert_x, c->swap_sticks, c->dpad_look, c->sneak_hold, c->fov_deg, c->third_dist,
+         c->invert_x, c->swap_sticks, c->dpad_look, c->sneak_hold, c->auto_jump, c->fov_deg,
+         c->third_dist,
          c->third_height,
          world_spec(c->preset)->name, c->seed, c->animal_limit, flee_name(c->animals_flee),
          c->fps_cap, c->render_scale_pct, c->view_dist, c->day_night, c->day_length_sec, c->sound,
