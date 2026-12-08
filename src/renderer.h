@@ -49,8 +49,8 @@ typedef struct {
 
 /* GPU side record for one chunk column. */
 typedef struct ChunkGpu {
-  GLuint vbo_s, ibo_s, vbo_w, ibo_w;
-  int n_solid, n_water;
+  GLuint vbo_s, ibo_s, vbo_w, ibo_w, vbo_g, ibo_g;
+  int n_solid, n_water, n_glass;
   float cx, cy, cz, radius;
   bool valid;
 } ChunkGpu;

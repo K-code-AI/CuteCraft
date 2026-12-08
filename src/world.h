@@ -43,13 +43,45 @@ typedef enum {
 /* Face order used by the mesher, the block table, and the models. */
 enum { FACE_XP = 0, FACE_XM, FACE_YP, FACE_YM, FACE_ZP, FACE_ZM, FACE_COUNT };
 
+/* Inventory tabs. The inventory screen and the picker are generated from this,
+ * so a new block only needs a category here to show up everywhere. */
+enum BlockCategory {
+  CAT_NATURAL, /* grass, dirt, log: what the world is made of */
+  CAT_COLOR,   /* the dye wheel and the greys */
+  CAT_WOOD,    /* every wood type, in every shape */
+  CAT_STONE,   /* sandstone, terracotta, concrete, marble, mossy, snow, clay */
+  CAT_GLASS,   /* clear and stained glass, panes */
+  CAT_VEG,     /* plants: never solid, some only placeable on ground */
+  CAT_LIGHT,   /* self-lit decoration: torches, lanterns, candles, lamps */
+  CAT_BUILD,   /* architecture: stairs, slabs, walls, fences, pillars, roofs */
+  CAT_COUNT
+};
+
+/* The geometry the mesher emits instead of a full cube. Orientation of the
+ * panes and stairs is derived from the neighbours at mesh time, never stored,
+ * so saves stay one byte per voxel. */
+enum BlockShape {
+  SHAPE_FULL,
+  SHAPE_SLAB,  /* bottom half of the cube */
+  SHAPE_CROSS, /* two crossed alpha-tested quads: grass, flowers */
+  SHAPE_PANE,  /* a thin plate between the connected sides */
+  SHAPE_STAIR, /* bottom half plus a raised half on one side */
+  SHAPE_FENCE, /* centre post plus rails to the connected sides */
+  SHAPE_COUNT
+};
+
 typedef struct {
   const char *name;
   uint8_t tile[FACE_COUNT];
-  uint8_t solid;  /* stops the player and animals */
-  uint8_t opaque; /* hides the neighbour face and darkens ambient occlusion */
-  uint8_t cutout; /* draws in the alpha-tested pass (leaves) */
-  uint8_t liquid; /* drawn in the blended pass */
+  uint8_t solid;    /* stops the player and animals */
+  uint8_t opaque;   /* hides the neighbour face and darkens ambient occlusion */
+  uint8_t cutout;   /* draws in the alpha-tested pass (leaves) */
+  uint8_t liquid;   /* drawn in the blended pass */
+  uint8_t category; /* BlockCategory: the inventory tab this block lives in */
+  uint8_t shape;    /* BlockShape */
+  uint8_t blend;    /* drawn in the glass sub-pass: blended, depth writing */
+  uint8_t emit;     /* self-lit decoration: baked at full brightness */
+  uint8_t place_on; /* 1: only placeable on top of a solid block */
 } BlockInfo;
 
 extern const BlockInfo k_blocks[BLK_COUNT];

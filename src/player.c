@@ -18,8 +18,14 @@ static bool box_blocked(const World *w, vec3 p) {
   int y0 = (int)floorf(p.y + 0.001f), y1 = (int)floorf(p.y + P_HEIGHT - 0.001f);
   for (int y = y0; y <= y1; ++y)
     for (int z = z0; z <= z1; ++z)
-      for (int x = x0; x <= x1; ++x)
-        if (world_solid_at(w, x, y, z)) return true;
+      for (int x = x0; x <= x1; ++x) {
+        const BlockInfo *bi = &k_blocks[world_get(w, x, y, z)];
+        if (!bi->solid) continue;
+        /* a slab only fills the bottom half of its cell: feet above the
+         * top surface walk straight over it */
+        if (bi->shape == SHAPE_SLAB && p.y >= (float)y + 0.5f) continue;
+        return true;
+      }
   return false;
 }
 

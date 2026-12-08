@@ -1,8 +1,9 @@
 /* CuteCraft - chunk mesher.
  *
- * Turns one chunk column into two triangle lists (opaque, water). Ambient
- * occlusion and a per-face directional shade are baked into the vertex, so the
- * fragment shader only has to fetch a texel and apply fog.
+ * Turns one chunk column into three triangle lists (opaque, glass, water).
+ * Ambient occlusion and a per-face directional shade are baked into the
+ * vertex, so the fragment shader only has to fetch a texel and apply fog.
+ * Self-lit blocks bake a full-brightness shade instead.
  */
 #ifndef FOX_MESHER_H
 #define FOX_MESHER_H
@@ -25,6 +26,7 @@ typedef struct {
 
 typedef struct {
   MeshList solid; /* includes alpha-tested leaves */
+  MeshList glass; /* blended, writes depth: clear and stained glass, panes */
   MeshList water;
   int min_y, max_y;
 } MeshScratch;

@@ -216,8 +216,8 @@ Decisions taken for this workstream:
 Phases:
 
 1. [x] plan written (this section)
-2. [ ] 10-slot hotbar: keys 1-0, wheel scroll, always visible, saves migrate
-3. [ ] block groundwork: `BlockInfo` fields + mesher shapes + blend pass + emit + collision
+2. [x] 10-slot hotbar: keys 1-0, wheel scroll, always visible, saves migrate
+3. [x] block groundwork: `BlockInfo` fields + mesher shapes + blend pass + emit + collision
 4. [ ] inventory screen: keybind I / X, auto-populated, assign and rearrange hotbar slots
 5. [ ] categories and search inside the inventory
 6. [ ] white, black, light gray, dark gray blocks and concrete

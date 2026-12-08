@@ -194,8 +194,8 @@ void renderer_free(Renderer *r) {
     for (int i = 0; i < r->chunk_count; ++i) {
       ChunkGpu *g = &r->chunks[i];
       if (!g->valid) continue;
-      GLuint v[4] = {g->vbo_s, g->ibo_s, g->vbo_w, g->ibo_w};
-      glDeleteBuffers(4, v);
+      GLuint v[6] = {g->vbo_s, g->ibo_s, g->vbo_w, g->ibo_w, g->vbo_g, g->ibo_g};
+      glDeleteBuffers(6, v);
     }
     free(r->chunks);
   }
@@ -225,8 +225,8 @@ void renderer_free_chunk(Renderer *r, int cx, int cz) {
   int idx = cz * CHUNK_XZ + cx;
   if (idx < 0 || idx >= r->chunk_count || !r->chunks[idx].valid) return;
   ChunkGpu *g = &r->chunks[idx];
-  GLuint v[4] = {g->vbo_s, g->ibo_s, g->vbo_w, g->ibo_w};
-  glDeleteBuffers(4, v);
+  GLuint v[6] = {g->vbo_s, g->ibo_s, g->vbo_w, g->ibo_w, g->vbo_g, g->ibo_g};
+  glDeleteBuffers(6, v);
   memset(g, 0, sizeof(*g));
 }
 
@@ -235,7 +235,7 @@ void renderer_upload_chunk(Renderer *r, const World *w, int cx, int cz, MeshScra
   if (idx < 0 || idx >= r->chunk_count) return;
   ChunkGpu *g = &r->chunks[idx];
   if (!g->valid) {
-    glGenBuffers(4, &g->vbo_s);
+    glGenBuffers(6, &g->vbo_s);
     g->valid = true;
   }
   int ox = cx * CHUNK_XZ, oz = cz * CHUNK_XZ;
@@ -254,6 +254,19 @@ void renderer_upload_chunk(Renderer *r, const World *w, int cx, int cz, MeshScra
                  ms->solid.i, GL_STATIC_DRAW);
   g->n_solid = ms->solid.icount;
 
+  glBindBuffer(GL_ARRAY_BUFFER, g->vbo_g);
+  glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(ms->glass.vcount * (int)sizeof(MeshVertex)), NULL,
+               GL_STATIC_DRAW);
+  if (ms->glass.vcount)
+    glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(ms->glass.vcount * (int)sizeof(MeshVertex)),
+                 ms->glass.v, GL_STATIC_DRAW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_g);
+  glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(ms->glass.icount * (int)sizeof(uint32_t)), NULL,
+               GL_STATIC_DRAW);
+  if (ms->glass.icount)
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)(ms->glass.icount * (int)sizeof(uint32_t)),
+                 ms->glass.i, GL_STATIC_DRAW);
+  g->n_glass = ms->glass.icount;
 
   glBindBuffer(GL_ARRAY_BUFFER, g->vbo_w);
   glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(ms->water.vcount * (int)sizeof(MeshVertex)), NULL,
@@ -537,7 +550,7 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
   for (int cz = 0; cz < w->gz; ++cz) {
     for (int cx = 0; cx < w->gx; ++cx) {
       ChunkGpu *g = &r->chunks[cz * w->gx + cx];
-      if (!g->valid || (g->n_solid == 0 && g->n_water == 0)) continue;
+      if (!g->valid || (g->n_solid == 0 && g->n_water == 0 && g->n_glass == 0)) continue;
       vec3 c = v3(g->cx, g->cy, g->cz);
       float dx = c.x - cam->eye.x, dy = c.y - cam->eye.y, dz = c.z - cam->eye.z;
       float d2 = dx * dx + dy * dy + dz * dz;
@@ -577,6 +590,26 @@ int renderer_draw_world(Renderer *r, const World *w, const Camera *cam, const Sk
     draws++;
   }
   if (fox_log_verbose()) fox_log("opaque: %d draws so far", draws);
+
+  /* --- glass: blended but depth-writing, so glass behind glass hides --- */
+  if (true) {
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUniform1f(r->u_cut, 0.02f);
+    for (int i = 0; i < nord; ++i) {
+      ChunkGpu *g = &r->chunks[order[i]];
+      if (g->n_glass == 0) continue;
+      int cx = order[i] % w->gx, cz = order[i] / w->gx;
+      glUniform3f(r->u_origin, (float)(cx * CHUNK_XZ), 0.0f, (float)(cz * CHUNK_XZ));
+      glBindBuffer(GL_ARRAY_BUFFER, g->vbo_g);
+      glDisableVertexAttribArray((GLuint)r->a_tint);
+      bind_vertex_attrs(r, sizeof(MeshVertex), 0, offsetof(MeshVertex, u), offsetof(MeshVertex, shade));
+      glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, g->ibo_g);
+      glDrawElements(GL_TRIANGLES, g->n_glass, GL_UNSIGNED_INT, 0);
+      draws++;
+    }
+    glDisable(GL_BLEND);
+  }
 
   /* --- water: blended, no depth writes, internal faces already culled --- */
   if (true) {

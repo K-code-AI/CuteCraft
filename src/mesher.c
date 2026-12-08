@@ -5,6 +5,12 @@
 #include <string.h>
 
 #define WATER_TOP 0.87f
+#define SLAB_H 0.5f     /* a slab fills the bottom half of its cell */
+#define PANE_T 0.125f   /* pane plate thickness, centred in the free axis */
+#define POST_W 0.25f    /* fence post footprint, centred */
+#define RAIL_T 0.125f   /* fence rail thickness, centred on the post */
+#define RAIL_LO 0.5f    /* lower rail band, bottom edge */
+#define RAIL_HI 0.875f  /* upper rail band, bottom edge */
 
 static const int face_axis[FACE_COUNT] = {0, 0, 1, 1, 2, 2};
 static const int face_sign[FACE_COUNT] = {1, -1, 1, -1, 1, -1};
@@ -55,12 +61,15 @@ static void list_reserve(MeshList *l, int verts, int idx) {
 void mesh_scratch_init(MeshScratch *s) {
   memset(s, 0, sizeof(*s));
   list_reserve(&s->solid, 4096, 4096);
+  list_reserve(&s->glass, 512, 512);
   list_reserve(&s->water, 512, 512);
 }
 
 void mesh_scratch_free(MeshScratch *s) {
   free(s->solid.v);
   free(s->solid.i);
+  free(s->glass.v);
+  free(s->glass.i);
   free(s->water.v);
   free(s->water.i);
   memset(s, 0, sizeof(*s));
@@ -68,6 +77,7 @@ void mesh_scratch_free(MeshScratch *s) {
 
 void mesh_scratch_reset(MeshScratch *s) {
   s->solid.vcount = s->solid.icount = 0;
+  s->glass.vcount = s->glass.icount = 0;
   s->water.vcount = s->water.icount = 0;
   s->min_y = 32767;
   s->max_y = 0;
@@ -100,9 +110,372 @@ static int corner_ao(const World *w, int wx, int wy, int wz, int f, int corner) 
 
 static bool should_emit(Block self, Block nb) {
   if (k_blocks[nb].opaque) return false;
-  if (self == nb && (k_blocks[self].cutout || k_blocks[self].liquid)) return false;
+  const BlockInfo *bi = &k_blocks[self];
+  if (self == nb && (bi->cutout || bi->liquid || bi->blend)) return false;
   return true;
 }
+
+/* ------------------------------------------------------------------ quads */
+
+/* One quad in cell-local space with per-corner tile coordinates. */
+typedef struct {
+  float x[4], y[4], z[4];
+  uint8_t su[4], sv[4];
+} Quad;
+
+static bool push_quad(MeshList *dst, int lx, int y, int lz, const Quad *q, int tile, float shade) {
+  int base = dst->vcount;
+  list_reserve(dst, 4, 6);
+  if (dst->vcount + 4 > dst->vcap || dst->icount + 6 > dst->icap) return false;
+  float u0, v0, u1, v1;
+  atlas_tile_uv(tile, &u0, &v0, &u1, &v1);
+  for (int k = 0; k < 4; ++k) {
+    MeshVertex *mv = &dst->v[base + k];
+    mv->x = (float)lx + q->x[k];
+    mv->y = (float)y + q->y[k];
+    mv->z = (float)lz + q->z[k];
+    mv->u = q->su[k] ? u1 : u0;
+    mv->v = q->sv[k] ? v1 : v0;
+    mv->shade = shade;
+  }
+  dst->vcount = base + 4;
+  dst->i[dst->icount++] = (uint32_t)base;
+  dst->i[dst->icount++] = (uint32_t)(base + 1);
+  dst->i[dst->icount++] = (uint32_t)(base + 2);
+  dst->i[dst->icount++] = (uint32_t)base;
+  dst->i[dst->icount++] = (uint32_t)(base + 2);
+  dst->i[dst->icount++] = (uint32_t)(base + 3);
+  return true;
+}
+
+/* Both windings of one quad: crossed plants must show from either side. */
+static bool push_quad_ds(MeshList *dst, int lx, int y, int lz, const Quad *q, int tile,
+                         float shade) {
+  int base = dst->vcount;
+  list_reserve(dst, 4, 12);
+  if (dst->vcount + 4 > dst->vcap || dst->icount + 12 > dst->icap) return false;
+  float u0, v0, u1, v1;
+  atlas_tile_uv(tile, &u0, &v0, &u1, &v1);
+  for (int k = 0; k < 4; ++k) {
+    MeshVertex *mv = &dst->v[base + k];
+    mv->x = (float)lx + q->x[k];
+    mv->y = (float)y + q->y[k];
+    mv->z = (float)lz + q->z[k];
+    mv->u = q->su[k] ? u1 : u0;
+    mv->v = q->sv[k] ? v1 : v0;
+    mv->shade = shade;
+  }
+  dst->vcount = base + 4;
+  dst->i[dst->icount++] = (uint32_t)base;
+  dst->i[dst->icount++] = (uint32_t)(base + 1);
+  dst->i[dst->icount++] = (uint32_t)(base + 2);
+  dst->i[dst->icount++] = (uint32_t)base;
+  dst->i[dst->icount++] = (uint32_t)(base + 2);
+  dst->i[dst->icount++] = (uint32_t)(base + 3);
+  dst->i[dst->icount++] = (uint32_t)base;
+  dst->i[dst->icount++] = (uint32_t)(base + 2);
+  dst->i[dst->icount++] = (uint32_t)(base + 1);
+  dst->i[dst->icount++] = (uint32_t)base;
+  dst->i[dst->icount++] = (uint32_t)(base + 3);
+  dst->i[dst->icount++] = (uint32_t)(base + 2);
+  return true;
+}
+
+/* A quad on one face of an axis-aligned box given as {x0,x1,y0,y1,z0,z1} in
+ * cell-local coordinates, with the same corner order the face table uses. */
+static void box_face_quad(Quad *q, int f, const float b[6]) {
+  for (int k = 0; k < 4; ++k) {
+    const uint8_t *p = corner_pos[f][k];
+    q->x[k] = p[0] ? b[1] : b[0];
+    q->y[k] = p[1] ? b[3] : b[2];
+    q->z[k] = p[2] ? b[5] : b[4];
+    q->su[k] = corner_uv[f][k][0];
+    q->sv[k] = corner_uv[f][k][1];
+  }
+}
+
+static void set_quad(Quad *q, const float *x, const float *y, const float *z, const uint8_t *su,
+                     const uint8_t *sv) {
+  for (int k = 0; k < 4; ++k) {
+    q->x[k] = x[k];
+    q->y[k] = y[k];
+    q->z[k] = z[k];
+    q->su[k] = su[k];
+    q->sv[k] = sv[k];
+  }
+}
+
+/* Self-lit decoration bakes full brightness; everything else keeps the
+ * directional shade it is given. */
+static float lit(const BlockInfo *bi, float shade) { return bi->emit ? 1.0f : shade; }
+
+/* --------------------------------------------------------------- shapes */
+
+static bool mesh_slab(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  static const int sides[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
+  bool ok = true;
+  for (int s = 0; s < 4; ++s) {
+    int f = sides[s];
+    Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
+    if (k_blocks[nb].opaque) continue;
+    float b[6] = {0, 1, 0, SLAB_H, 0, 1};
+    Quad q;
+    box_face_quad(&q, f, b);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
+  }
+  Block ab = world_get(w, wx, y + 1, wz);
+  if (!k_blocks[ab].opaque && ab != self) {
+    float b[6] = {0, 1, SLAB_H, SLAB_H, 0, 1};
+    Quad q;
+    box_face_quad(&q, FACE_YP, b);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YP], lit(bi, face_shade[FACE_YP]));
+  }
+  if (y > 0) {
+    Block bb = world_get(w, wx, y - 1, wz);
+    if (!k_blocks[bb].opaque) {
+      float b[6] = {0, 1, 0, 0, 0, 1};
+      Quad q;
+      box_face_quad(&q, FACE_YM, b);
+      ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YM], lit(bi, face_shade[FACE_YM]));
+    }
+  }
+  return ok;
+}
+
+static bool mesh_cross(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                       Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  (void)w;
+  int t = bi->tile[FACE_YP];
+  float shade = lit(bi, 0.92f);
+  const uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {1, 1, 0, 0};
+  float x[4] = {0.1f, 0.9f, 0.9f, 0.1f};
+  float z[4] = {0.1f, 0.1f, 0.9f, 0.9f};
+  float ys[4] = {0, 0, 1, 1};
+  Quad q;
+  set_quad(&q, x, ys, z, su, sv);
+  bool ok = push_quad_ds(dst, lx, y, lz, &q, t, shade);
+  float x2[4] = {0.9f, 0.1f, 0.1f, 0.9f};
+  float z2[4] = {0.1f, 0.9f, 0.9f, 0.1f};
+  set_quad(&q, x2, ys, z2, su, sv);
+  ok &= push_quad_ds(dst, lx, y, lz, &q, t, shade);
+  return ok;
+}
+
+/* A pane is a thin plate whose plane turns to face the sides it connects to,
+ * so a row of panes reads as one wall. Orientation is derived from the
+ * neighbours here, never stored. */
+static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  bool connX = world_get(w, wx + 1, y, wz) == self || world_get(w, wx - 1, y, wz) == self;
+  bool connZ = world_get(w, wx, y, wz + 1) == self || world_get(w, wx, y, wz - 1) == self;
+  bool thinZ = connX || !connZ; /* the wall runs along the connected axis */
+  float t0 = 0.5f - PANE_T * 0.5f, t1 = 0.5f + PANE_T * 0.5f;
+  float x0, x1, z0, z1;
+  if (thinZ) {
+    x0 = 0, x1 = 1, z0 = t0, z1 = t1;
+  } else {
+    x0 = t0, x1 = t1, z0 = 0, z1 = 1;
+  }
+  bool ok = true;
+  /* broad faces of the plate */
+  for (int s = 0; s < 2; ++s) {
+    int f = thinZ ? (s ? FACE_ZM : FACE_ZP) : (s ? FACE_XM : FACE_XP);
+    Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
+    if (k_blocks[nb].opaque) continue;
+    float b[6] = {x0, x1, 0, 1, z0, z1};
+    Quad q;
+    box_face_quad(&q, f, b);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
+  }
+  /* thin edges along the wall: hidden where the wall continues */
+  for (int s = 0; s < 2; ++s) {
+    int f = thinZ ? (s ? FACE_XM : FACE_XP) : (s ? FACE_ZM : FACE_ZP);
+    Block nb = world_get(w, wx + face_delta[f][0], y, wz + face_delta[f][2]);
+    if (nb == self || k_blocks[nb].opaque) continue;
+    float b[6] = {x0, x1, 0, 1, z0, z1};
+    Quad q;
+    box_face_quad(&q, f, b);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
+  }
+  /* top and bottom rims */
+  for (int s = 0; s < 2; ++s) {
+    int f = s ? FACE_YM : FACE_YP;
+    if (f == FACE_YM && y == 0) continue;
+    Block nb = world_get(w, wx, y + (s ? -1 : 1), wz);
+    if (nb == self || k_blocks[nb].opaque) continue;
+    float b[6] = {x0, x1, s ? 0 : 1, s ? 0 : 1, z0, z1};
+    Quad q;
+    box_face_quad(&q, f, b);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YP], lit(bi, face_shade[f]));
+  }
+  return ok;
+}
+
+/* A stair rises towards the first solid side neighbour, so stairs hug walls
+ * and roofs by themselves. Bottom half plus a raised half on one side. */
+static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                       Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  int rise = FACE_XP;
+  for (int f = FACE_XP; f <= FACE_ZM; ++f) {
+    Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
+    if (k_blocks[nb].opaque && nb != self) {
+      rise = f;
+      break;
+    }
+  }
+  float bx0 = 0, bx1 = 1, bz0 = 0, bz1 = 1; /* the raised half */
+  float ex0 = 0, ex1 = 1, ez0 = 0, ez1 = 1; /* the open half of the top */
+  if (rise == FACE_XP) {
+    bx0 = 0.5f, ex1 = 0.5f;
+  } else if (rise == FACE_XM) {
+    bx1 = 0.5f, ex0 = 0.5f;
+  } else if (rise == FACE_ZP) {
+    bz0 = 0.5f, ez1 = 0.5f;
+  } else {
+    bz1 = 0.5f, ez0 = 0.5f;
+  }
+  bool ok = true;
+  static const int sides[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
+  for (int s = 0; s < 4; ++s) {
+    int f = sides[s];
+    Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
+    if (k_blocks[nb].opaque) continue;
+    float b[6] = {0, 1, 0, SLAB_H, 0, 1};
+    Quad q;
+    box_face_quad(&q, f, b);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
+  }
+  /* the open half of the bottom top, and the raised half's four faces */
+  Block ab = world_get(w, wx, y + 1, wz);
+  if (!k_blocks[ab].opaque) {
+    float b[6] = {ex0, ex1, SLAB_H, SLAB_H, ez0, ez1};
+    Quad q;
+    box_face_quad(&q, FACE_YP, b);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YP], lit(bi, 1.0f));
+  }
+  {
+    float b[6] = {bx0, bx1, SLAB_H, 1.0f, bz0, bz1};
+    Block nb = world_get(w, wx + face_delta[rise][0], y, wz + face_delta[rise][2]);
+    if (!k_blocks[nb].opaque) {
+      Quad q;
+      box_face_quad(&q, rise, b);
+      ok &= push_quad(dst, lx, y, lz, &q, bi->tile[rise], lit(bi, face_shade[rise]));
+    }
+    int inner = rise == FACE_XP   ? FACE_XM
+                : rise == FACE_XM ? FACE_XP
+                : rise == FACE_ZP ? FACE_ZM
+                                  : FACE_ZP;
+    float ib[6] = {bx0, bx0, SLAB_H, 1.0f, bz0, bz1};
+    if (inner == FACE_XM || inner == FACE_XP) {
+      ib[0] = ib[1] = 0.5f;
+    } else {
+      ib[4] = ib[5] = 0.5f;
+    }
+    Quad q;
+    box_face_quad(&q, inner, ib);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[inner], lit(bi, face_shade[inner]));
+    /* the two lateral sides of the raised half */
+    for (int s = 0; s < 4; ++s) {
+      int f = sides[s];
+      if (f == rise || (rise <= FACE_XM) == (f <= FACE_XM)) continue; /* skip rise axis */
+      Block lnb = world_get(w, wx + face_delta[f][0], y, wz + face_delta[f][2]);
+      if (k_blocks[lnb].opaque) continue;
+      Quad lq;
+      box_face_quad(&lq, f, b);
+      ok &= push_quad(dst, lx, y, lz, &lq, bi->tile[f], lit(bi, face_shade[f]));
+    }
+    if (!k_blocks[ab].opaque) {
+      Quad tq;
+      box_face_quad(&tq, FACE_YP, b);
+      ok &= push_quad(dst, lx, y, lz, &tq, bi->tile[FACE_YP], lit(bi, 1.0f));
+    }
+  }
+  if (y > 0) {
+    Block bb = world_get(w, wx, y - 1, wz);
+    if (!k_blocks[bb].opaque) {
+      float b[6] = {0, 1, 0, 0, 0, 1};
+      Quad q;
+      box_face_quad(&q, FACE_YM, b);
+      ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YM], lit(bi, face_shade[FACE_YM]));
+    }
+  }
+  return ok;
+}
+
+/* A fence is a centre post plus two rails on every side it connects to, so a
+ * run of fences reads as one fence line. */
+static bool mesh_fence(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                       Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  float p0 = 0.5f - POST_W * 0.5f, p1 = 0.5f + POST_W * 0.5f;
+  float r0 = 0.5f - RAIL_T * 0.5f, r1 = 0.5f + RAIL_T * 0.5f;
+  bool ok = true;
+  float pb[6] = {p0, p1, 0, 1, p0, p1};
+  static const int sides[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
+  for (int s = 0; s < 4; ++s) {
+    int f = sides[s];
+    Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
+    if (k_blocks[nb].opaque) continue;
+    Quad q;
+    box_face_quad(&q, f, pb);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
+  }
+  Block ab = world_get(w, wx, y + 1, wz);
+  if (!k_blocks[ab].opaque) {
+    Quad q;
+    box_face_quad(&q, FACE_YP, pb);
+    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YP], lit(bi, 1.0f));
+  }
+  if (y > 0) {
+    Block bb = world_get(w, wx, y - 1, wz);
+    if (!k_blocks[bb].opaque) {
+      Quad q;
+      box_face_quad(&q, FACE_YM, pb);
+      ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YM], lit(bi, face_shade[FACE_YM]));
+    }
+  }
+  static const float bands[2] = {RAIL_LO, RAIL_HI};
+  for (int s = 0; s < 4; ++s) {
+    int f = sides[s];
+    Block nb = world_get(w, wx + face_delta[f][0], y, wz + face_delta[f][2]);
+    if (!(nb == self || k_blocks[nb].solid)) continue;
+    for (int bnd = 0; bnd < 2; ++bnd) {
+      float y0 = bands[bnd], y1 = bands[bnd] + RAIL_T;
+      float b[6];
+      if (f == FACE_XP) {
+        b[0] = p1, b[1] = 1, b[4] = r0, b[5] = r1;
+      } else if (f == FACE_XM) {
+        b[0] = 0, b[1] = p0, b[4] = r0, b[5] = r1;
+      } else if (f == FACE_ZP) {
+        b[0] = r0, b[1] = r1, b[4] = p1, b[5] = 1;
+      } else {
+        b[0] = r0, b[1] = r1, b[4] = 0, b[5] = p0;
+      }
+      b[2] = y0, b[3] = y1;
+      /* the two long sides plus top and bottom; the caps meet the post and
+       * the neighbour rail, so they are never seen */
+      for (int k = 0; k < 4; ++k) {
+        int lf = k == 0 ? (f == FACE_XP || f == FACE_XM ? FACE_ZP : FACE_XP)
+               : k == 1 ? (f == FACE_XP || f == FACE_XM ? FACE_ZM : FACE_XM)
+               : k == 2 ? FACE_YP
+                        : FACE_YM;
+        Block lnb = world_get(w, wx + face_delta[lf][0], y, wz + face_delta[lf][2]);
+        if (k_blocks[lnb].opaque && lf != FACE_YP && lf != FACE_YM) continue;
+        Quad q;
+        box_face_quad(&q, lf, b);
+        ok &= push_quad(dst, lx, y, lz, &q, bi->tile[lf], lit(bi, face_shade[lf]));
+      }
+    }
+  }
+  return ok;
+}
+
+/* --------------------------------------------------------------- chunk */
 
 bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
   const Chunk *c = world_chunk(w, cx, cz);
@@ -118,21 +491,50 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
         Block self = (Block)c->v[(y * CHUNK_XZ + lz) * CHUNK_XZ + lx];
         if (self == BLK_AIR) continue;
         int wx = ox + lx, wz = oz + lz;
-        bool liquid = k_blocks[self].liquid;
-        MeshList *dst = liquid ? &out->water : &out->solid;
+        const BlockInfo *bi = &k_blocks[self];
+        MeshList *dst = bi->liquid ? &out->water : (bi->blend ? &out->glass : &out->solid);
+        bool flat = bi->liquid || bi->blend;
+
+        if (bi->shape != SHAPE_FULL) {
+          bool ok = true;
+          switch (bi->shape) {
+          case SHAPE_SLAB:
+            ok = mesh_slab(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_CROSS:
+            ok = mesh_cross(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_PANE:
+            ok = mesh_pane(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_STAIR:
+            ok = mesh_stair(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_FENCE:
+            ok = mesh_fence(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          default:
+            break;
+          }
+          if (!ok) return false;
+          if (y < out->min_y) out->min_y = y;
+          if (y + 1 > out->max_y) out->max_y = y + 1;
+          continue;
+        }
 
         float top_h = 1.0f;
-        if (liquid) {
+        if (bi->liquid) {
           if (world_get(w, wx, y + 1, wz) == BLK_WATER) top_h = 1.0f;
           else top_h = WATER_TOP;
         }
 
         for (int f = 0; f < FACE_COUNT; ++f) {
           if (f == FACE_YM && y == 0) continue; /* bedrock bottom is never seen */
-          Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
+          Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1],
+                               wz + face_delta[f][2]);
           if (!should_emit(self, nb)) continue;
 
-          int tile = k_blocks[self].tile[f];
+          int tile = bi->tile[f];
           float u0, v0, u1, v1;
           atlas_tile_uv(tile, &u0, &v0, &u1, &v1);
 
@@ -151,8 +553,8 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
             /* shrink the quad a hair so NEAREST sampling never bleeds over */
             mv->u = su;
             mv->v = st;
-            int ao = liquid ? 3 : corner_ao(w, wx, y, wz, f, k);
-            mv->shade = face_shade[f] * ao_shade[ao];
+            int ao = flat ? 3 : corner_ao(w, wx, y, wz, f, k);
+            mv->shade = bi->emit ? 1.0f : face_shade[f] * ao_shade[ao];
           }
           dst->vcount = base + 4;
           dst->i[dst->icount++] = (uint32_t)base;
@@ -169,5 +571,5 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
     }
   }
   if (out->max_y > c->top) out->max_y = c->top;
-  return out->solid.icount > 0 || out->water.icount > 0;
+  return out->solid.icount > 0 || out->glass.icount > 0 || out->water.icount > 0;
 }
