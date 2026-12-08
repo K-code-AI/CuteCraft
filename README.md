@@ -73,7 +73,8 @@ mossy stone, mossy and cracked bricks, snow and clay.
 Stone stairs, slabs, capped walls, pillars and marble columns complete the build
 shelf, and the wood gate and two-cell door swing open and shut with R2 (or the place key).
 The light shelf adds torches, candles, standing and hanging lanterns and street
-lamps, all self-glowing, plus carpets, wall paintings and bookshelves.
+lamps, all self-glowing three-dimensional objects rather than flat cards, plus
+carpets, wall paintings and bookshelves.
 Middle click (or L2 on the pad) copies the block you are aiming at into the held slot.
 
 ## Animals
