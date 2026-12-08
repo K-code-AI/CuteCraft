@@ -23,6 +23,10 @@ keyboard is for building and testing on a desktop.
 | Grab or release the mouse | `Tab` | Left click grabs | — |
 | Quit immediately | `X` | — | — |
 
+The place key doubles as a use key: aimed at a gate or a door it swings them open
+or shut instead of placing a block, and breaking one half of a door takes the other
+with it.
+
 The hotbar holds ten slots. Everything else lives in the inventory, opened with `I` (or
 whatever you bind INVENTORY to on the pad): category tabs across the top, a search box
 over the same on-screen keyboard as the world name, and the hotbar as one extra row so

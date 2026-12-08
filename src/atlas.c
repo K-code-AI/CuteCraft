@@ -446,6 +446,64 @@ static void paint_mats(T t, int kind) {
   }
 }
 
+
+/* Architecture tiles: stone brick, door halves and the gate lattice. */
+static void paint_arch(T t, int kind) {
+  if (kind == 0) {
+    for (int y = 0; y < ATLAS_TILE; ++y)
+      for (int x = 0; x < ATLAS_TILE; ++x) {
+        int r = 142, g = 142, b = 146;
+        int j = jitter(x, y, t.tile, 6);
+        r += j; g += j; b += j;
+        if (y % 8 == 0) {
+          r = 94; g = 94; b = 98;
+        } else if (x % 16 == ((y / 8) % 2 ? 8 : 0)) {
+          r = 94; g = 94; b = 98;
+        } else if (fox_hashf(x, y, t.tile, 23u) < 0.06f) {
+          r = 118; g = 118; b = 122;
+        }
+        tpx(t, x, y, r, g, b, 255);
+      }
+    return;
+  }
+  if (kind == 1 || kind == 2) {
+    for (int y = 0; y < ATLAS_TILE; ++y)
+      for (int x = 0; x < ATLAS_TILE; ++x) {
+        int r = 156, g = 124, b = 76;
+        int j = jitter(x, y, t.tile, 5);
+        r += j; g += j; b += j;
+        if (x % 4 == 0) { r -= 8; g -= 8; b -= 8; }
+        if (x == 1 || x == 30 || y == 1 || y == 30) { r = 110; g = 84; b = 50; }
+        else if (x == 4 || x == 27 || y == 4 || y == 27) { r = 128; g = 100; b = 62; }
+        if (kind == 1) {
+          int dx = x - 25, dy = y - 17;
+          if (dx * dx + dy * dy <= 5) { r = 70; g = 52; b = 30; }
+        } else {
+          if (x >= 9 && x <= 22 && y >= 5 && y <= 16) {
+            if (x == 9 || x == 22 || y == 5 || y == 16) { r = 110; g = 84; b = 50; }
+            else { r = 148; g = 166; b = 178; }
+          }
+          if (y == 22) { r -= 10; g -= 10; b -= 10; }
+        }
+        tpx(t, x, y, r, g, b, 255);
+      }
+    return;
+  }
+  /* gate: four vertical bars laced with two rails, gaps left transparent */
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      bool bar = (x % 8) < 4;
+      bool rail = (y >= 5 && y <= 8) || (y >= 23 && y <= 26);
+      if (!bar && !rail) { tpx(t, x, y, 0, 0, 0, 0); continue; }
+      int r = 148, g = 116, b = 70;
+      int j = jitter(x, y, t.tile, 5);
+      r += j; g += j; b += j;
+      if (rail) { r -= 24; g -= 20; b -= 14; }
+      if (bar && x % 8 == 3) { r -= 12; g -= 10; b -= 8; }
+      tpx(t, x, y, r, g, b, 255);
+    }
+}
+
 static void paint_water(T t) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
@@ -617,6 +675,10 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_CRACKED_BRICKS; paint_mats(t, 7);
   t.tile = TL_SNOW; paint_mats(t, 8);
   t.tile = TL_CLAY; paint_mats(t, 9);
+  t.tile = TL_STONE_BRICK; paint_arch(t, 0);
+  t.tile = TL_DOOR_BOT; paint_arch(t, 1);
+  t.tile = TL_DOOR_TOP; paint_arch(t, 2);
+  t.tile = TL_GATE; paint_arch(t, 3);
   t.tile = TL_LEAVES_BIRCH; paint_leaves_c(t, 122, 168, 84);
   t.tile = TL_WATER; paint_water(t);
   {

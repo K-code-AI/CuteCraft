@@ -142,6 +142,7 @@ void game_draw(Game *g);
 /* Break whatever the crosshair is on, through the ordinary interaction path.
  * Only --test-fx uses it: it exists so the debris can be screenshotted headless
  * instead of adding a second, pretend implementation of a block break. */
+void swing_at(Game *g, int tx, int ty, int tz);
 void game_script_break(Game *g);
 /* Open the pause menu's exit question; only --test-quit uses it. */
 void game_script_quit_confirm(Game *g);

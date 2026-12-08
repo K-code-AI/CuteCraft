@@ -129,6 +129,15 @@ typedef enum {
   BLK_CRACKED_BRICKS,
   BLK_SNOW,
   BLK_CLAY,
+  BLK_STONE_STAIRS,
+  BLK_STONE_SLAB,
+  BLK_STONE_WALL,
+  BLK_PILLAR,
+  BLK_COLUMN,
+  BLK_GATE,
+  BLK_GATE_OPEN,
+  BLK_DOOR,
+  BLK_DOOR_OPEN,
   BLK_COUNT
 } Block;
 
@@ -161,6 +170,10 @@ enum BlockShape {
   SHAPE_FENCE, /* centre post plus rails to the connected sides */
   SHAPE_VINE,  /* a quad on every solid side face it hangs from */
   SHAPE_POT,   /* small tapered box resting on the ground */
+  SHAPE_WALL,  /* narrow shaft with a cap: garden walls */
+  SHAPE_PILLAR,/* round-ish column: shaft plus cap */
+  SHAPE_GATE,  /* fence gate: open and closed ids */
+  SHAPE_DOOR,  /* two cells tall: open and closed ids */
   SHAPE_COUNT
 };
 

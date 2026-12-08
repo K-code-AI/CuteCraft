@@ -574,6 +574,10 @@ static bool place_intersects_player(const Player *p, int bx, int by, int bz) {
          (z0 < pz1 && z0 + 1.0f > pz0);
 }
 
+
+static bool is_door(Block b) { return b == BLK_DOOR || b == BLK_DOOR_OPEN; }
+static bool is_gate(Block b) { return b == BLK_GATE || b == BLK_GATE_OPEN; }
+
 /* The raycast hands back a face normal; the effect code wants the atlas face
  * index so a chip is cut from the side that was actually struck. */
 static int face_from_normal(int nx, int ny, int nz) {
@@ -630,6 +634,34 @@ static void body_sounds(Game *g, float dt) {
   (void)dt;
 }
 
+
+/* Swing a gate or door: flip the closed/open ids, and for a door flip both
+ * cells of the pair. Closing checks the player is not standing in the path. */
+void swing_at(Game *g, int tx, int ty, int tz) {
+  World *w = &g->world;
+  Player *p = &g->player;
+  Block tgt = world_get(w, tx, ty, tz);
+  if (!is_gate(tgt) && !is_door(tgt)) return;
+  bool swing = true;
+  if (tgt == BLK_GATE_OPEN || tgt == BLK_DOOR_OPEN) {
+    swing = !place_intersects_player(p, tx, ty, tz);
+    if (is_door(tgt))
+      swing = swing && !place_intersects_player(p, tx, ty + 1, tz) &&
+              !place_intersects_player(p, tx, ty - 1, tz);
+  }
+  if (!swing) return;
+  if (tgt == BLK_GATE) world_set(w, tx, ty, tz, BLK_GATE_OPEN);
+  else if (tgt == BLK_GATE_OPEN) world_set(w, tx, ty, tz, BLK_GATE);
+  else {
+    Block pair = tgt == BLK_DOOR ? BLK_DOOR_OPEN : BLK_DOOR;
+    world_set(w, tx, ty, tz, pair);
+    if (is_door(world_get(w, tx, ty + 1, tz))) world_set(w, tx, ty + 1, tz, pair);
+    if (is_door(world_get(w, tx, ty - 1, tz))) world_set(w, tx, ty - 1, tz, pair);
+  }
+  sound_play(&g->snd, SFX_PLACE);
+  p->act_cooldown = 0.22f;
+}
+
 /* Break and build against whatever the frame's camera ray picked. This used to
  * re-aim from the fox's own eye after every change to refresh the outline, which
  * moved the mark off the crosshair for as long as a button was held; the next
@@ -646,6 +678,13 @@ static void interact(Game *g, const Intent *in) {
     if (p->has_target && p->target != BLK_WATER) {
       Block b = p->target;
       world_set(w, p->tx, p->ty, p->tz, BLK_AIR);
+      /* a door is two cells: digging one half takes the other with it */
+      if (is_door(b)) {
+        if (is_door(world_get(w, p->tx, p->ty + 1, p->tz)))
+          world_set(w, p->tx, p->ty + 1, p->tz, BLK_AIR);
+        else if (is_door(world_get(w, p->tx, p->ty - 1, p->tz)))
+          world_set(w, p->tx, p->ty - 1, p->tz, BLK_AIR);
+      }
       /* The bar is a palette of what you can build with, not a pile of what you
          have dug: digging leaves your selection exactly where it was. */
       particles_break(&g->fx, v3((float)p->tx, (float)p->ty, (float)p->tz),
@@ -654,6 +693,12 @@ static void interact(Game *g, const Intent *in) {
       p->act_cooldown = 0.22f;
     }
   } else if (in->act[ACT_PLACE] && p->act_cooldown <= 0.0f) {
+    /* use key on a gate or door swings it instead of building against it */
+    Block tgt = p->has_target ? world_get(w, p->tx, p->ty, p->tz) : BLK_AIR;
+    if (is_gate(tgt) || is_door(tgt)) {
+      swing_at(g, p->tx, p->ty, p->tz);
+      return;
+    }
     Block put = (Block)p->hotbar[p->sel];
     if (put != BLK_AIR && world_inb(w, p->tx, p->ty, p->tz)) {
       /* Aiming at water writes into the water itself - that is the only way
@@ -666,6 +711,19 @@ static void interact(Game *g, const Intent *in) {
         bz += p->nz;
       }
       if (world_inb(w, bx, by, bz)) {
+        if (put == BLK_DOOR) {
+          bool room = (world_get(w, bx, by + 1, bz) == BLK_AIR ||
+                       world_get(w, bx, by + 1, bz) == BLK_WATER) &&
+                      world_solid_at(w, bx, by - 1, bz) &&
+                      !place_intersects_player(p, bx, by, bz) &&
+                      !place_intersects_player(p, bx, by + 1, bz);
+          if (room) {
+            world_set(w, bx, by, bz, BLK_DOOR);
+            world_set(w, bx, by + 1, bz, BLK_DOOR);
+            sound_play(&g->snd, SFX_PLACE);
+            p->act_cooldown = 0.22f;
+          }
+        } else {
         Block cur = world_get(w, bx, by, bz);
         bool solid = k_blocks[put].solid;
         /* Ground plants need something solid underneath; vines need a solid
@@ -682,6 +740,7 @@ static void interact(Game *g, const Intent *in) {
           world_set(w, bx, by, bz, put);
           sound_play(&g->snd, SFX_PLACE);
           p->act_cooldown = 0.22f;
+        }
         }
       }
     }

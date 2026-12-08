@@ -141,6 +141,10 @@ typedef enum {
   TL_CRACKED_BRICKS,
   TL_SNOW,
   TL_CLAY,
+  TL_STONE_BRICK,
+  TL_DOOR_BOT,
+  TL_DOOR_TOP,
+  TL_GATE,
   TL_TILE_COUNT
 } AtlasTile;
 

@@ -297,6 +297,105 @@ static bool mesh_vine(const World *w, MeshList *dst, int wx, int y, int wz, int 
   return true;
 }
 
+
+/* A closed decorative box: six double-sided quads. Wall and pillar shafts
+ * and caps are built from these. */
+static bool mesh_box(MeshList *dst, int lx, int y, int lz, const float b[6], int tile,
+                     float shade) {
+  bool ok = true;
+  for (int f = 0; f < FACE_COUNT; ++f) {
+    Quad q;
+    box_face_quad(&q, f, b);
+    ok &= push_quad_ds(dst, lx, y, lz, &q, tile, shade);
+  }
+  return ok;
+}
+
+static bool mesh_wall(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  (void)w; (void)wx; (void)wz; (void)lx; (void)lz;
+  int tile = bi->tile[FACE_YP];
+  float shaft[6] = {0.22f, 0.78f, 0, 0.82f, 0.22f, 0.78f};
+  float cap[6] = {0.12f, 0.88f, 0.82f, 1.0f, 0.12f, 0.88f};
+  return mesh_box(dst, lx, y, lz, shaft, tile, 0.9f) &&
+         mesh_box(dst, lx, y, lz, cap, tile, 0.95f);
+}
+
+static bool mesh_pillar(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                        Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  (void)w; (void)wx; (void)wz; (void)lx; (void)lz;
+  int tile = bi->tile[FACE_YP];
+  float shaft[6] = {0.25f, 0.75f, 0, 0.88f, 0.25f, 0.75f};
+  float cap[6] = {0.15f, 0.85f, 0.88f, 1.0f, 0.15f, 0.85f};
+  return mesh_box(dst, lx, y, lz, shaft, tile, 0.9f) &&
+         mesh_box(dst, lx, y, lz, cap, tile, 0.95f);
+}
+
+
+/* Gates and doors take their orientation from a solid frame the way panes
+ * do; with no frame at all they fall back to running along X. */
+static bool orient_along_x(const World *w, int wx, int y, int wz) {
+  if (k_blocks[world_get(w, wx + 1, y, wz)].solid ||
+      k_blocks[world_get(w, wx - 1, y, wz)].solid)
+    return true;
+  if (k_blocks[world_get(w, wx, y, wz + 1)].solid ||
+      k_blocks[world_get(w, wx, y, wz - 1)].solid)
+    return false;
+  return true;
+}
+
+/* A closed gate is one alpha-tested panel across the cell; the open id
+ * swings that panel a quarter turn on its hinge. */
+static bool mesh_gate(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  bool open = self == BLK_GATE_OPEN;
+  bool ax = orient_along_x(w, wx, y, wz);
+  static const uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {1, 1, 0, 0};
+  float x[4], yy[4] = {0, 0, 0.85f, 0.85f}, z[4];
+  if (!open) {
+    if (ax) {
+      x[0] = 0.05f; x[1] = 0.95f; x[2] = 0.95f; x[3] = 0.05f;
+      z[0] = z[1] = z[2] = z[3] = 0.5f;
+    } else {
+      z[0] = 0.05f; z[1] = 0.95f; z[2] = 0.95f; z[3] = 0.05f;
+      x[0] = x[1] = x[2] = x[3] = 0.5f;
+    }
+  } else if (ax) {
+    z[0] = 0.1f; z[1] = 0.9f; z[2] = 0.9f; z[3] = 0.1f;
+    x[0] = x[1] = x[2] = x[3] = 0.12f;
+  } else {
+    x[0] = 0.1f; x[1] = 0.9f; x[2] = 0.9f; x[3] = 0.1f;
+    z[0] = z[1] = z[2] = z[3] = 0.12f;
+  }
+  Quad q;
+  set_quad(&q, x, yy, z, su, sv);
+  return push_quad_ds(dst, lx, y, lz, &q, bi->tile[FACE_YP], 0.9f);
+}
+
+/* Doors fill two cells. Each half meshes its own box: closed it lies flat in
+ * the doorway, open it swings a quarter turn on the hinge edge. */
+static bool mesh_door(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
+  bool open = self == BLK_DOOR_OPEN;
+  Block ab = world_get(w, wx, y + 1, wz);
+  int tile = k_blocks[ab].shape == SHAPE_DOOR ? TL_DOOR_BOT : TL_DOOR_TOP;
+  bool ax = orient_along_x(w, wx, y, wz);
+  float b[6];
+  if (!open) {
+    /* closed panel spans the cell across the wall */
+    if (ax) { b[0] = 0.02f; b[1] = 0.98f; b[4] = 0.44f; b[5] = 0.56f; }
+    else    { b[0] = 0.44f; b[1] = 0.56f; b[4] = 0.02f; b[5] = 0.98f; }
+  } else {
+    if (ax) { b[0] = 0.08f; b[1] = 0.22f; b[4] = 0.05f; b[5] = 0.95f; }
+    else    { b[0] = 0.05f; b[1] = 0.95f; b[4] = 0.08f; b[5] = 0.22f; }
+  }
+  b[2] = 0; b[3] = 1;
+  return mesh_box(dst, lx, y, lz, b, tile, 0.9f);
+}
+
 /* The pot is a small tapered box on the ground: four slanted walls and a lid.
  * Double-sided so it reads from any angle without caring about winding. */
 #define POT_R 0.30f /* rim half-width */
@@ -585,6 +684,18 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
             break;
           case SHAPE_POT:
             ok = mesh_pot(dst, lx, y, lz, self);
+            break;
+          case SHAPE_GATE:
+            ok = mesh_gate(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_DOOR:
+            ok = mesh_door(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_WALL:
+            ok = mesh_wall(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_PILLAR:
+            ok = mesh_pillar(w, dst, wx, y, wz, lx, lz, self);
             break;
           default:
             break;

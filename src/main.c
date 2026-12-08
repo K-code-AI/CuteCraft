@@ -46,6 +46,8 @@ typedef struct {
   bool test_glass;        /* --test-glass: build the glass and pane showcase near spawn */
   bool test_veg;          /* --test-veg: build the vegetation showcase near spawn */
   bool test_mats;         /* --test-mats: build the material showcase near spawn */
+  bool test_build;        /* --test-build: build the architecture showcase near spawn */
+  bool test_swing;        /* --test-swing: also swing the demo gate and door open */
   int species;       /* --species N: start in that form, for shots and QA */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
@@ -91,6 +93,8 @@ static void usage(const char *argv0) {
          "  --test-glass           build a glass and pane showcase near spawn\n"
          "  --test-veg             build a vegetation showcase near spawn\n"
          "  --test-mats            build a material showcase near spawn\n"
+         "  --test-build          build an architecture showcase near spawn\n"
+         "  --test-swing          open the demo gate and door with --test-build\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox, 4 boar,\n"
          "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
@@ -176,6 +180,8 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-glass")) o->test_glass = true;
     else if (!strcmp(a, "--test-veg")) o->test_veg = true;
     else if (!strcmp(a, "--test-mats")) o->test_mats = true;
+    else if (!strcmp(a, "--test-build")) o->test_build = true;
+    else if (!strcmp(a, "--test-swing")) o->test_swing = true;
     else if (!strcmp(a, "--test-inv-search") && nxt)
       snprintf(o->test_inv_search, sizeof(o->test_inv_search), "%s", nxt), i++;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
@@ -257,6 +263,55 @@ static void build_mats_demo(Game *g) {
   g->player.vel = v3(0, 0, 0);
   g->player.yaw = g->cam.yaw = 0;
   g->player.pitch = g->cam.pitch = -0.22f;
+}
+
+
+static int s_abx, s_aby, s_abz; /* where --test-build put the showcase */
+
+static void build_arch_demo(Game *g) {
+  World *w = &g->world;
+  int bx = (int)g->player.pos.x + 4, bz = (int)g->player.pos.z;
+  int gy = 0;
+  for (int y = w->height - 1; y >= 0; --y)
+    if (k_blocks[world_get(w, bx, y, bz)].solid) {
+      gy = y;
+      break;
+    }
+  for (int dz = 0; dz <= 7; ++dz)
+    for (int dx = -1; dx <= 11; ++dx) world_set(w, bx + dx, gy + 1, bz + dz, BLK_STONE);
+  /* row A: slab, wall, pillar, column, slab */
+  world_set(w, bx + 0, gy + 2, bz + 1, BLK_STONE_SLAB);
+  world_set(w, bx + 1, gy + 2, bz + 1, BLK_STONE_WALL);
+  world_set(w, bx + 2, gy + 2, bz + 1, BLK_PILLAR);
+  world_set(w, bx + 3, gy + 2, bz + 1, BLK_COLUMN);
+  world_set(w, bx + 4, gy + 2, bz + 1, BLK_STONE_SLAB);
+  /* row B: three stone stairs rising toward a wall behind them, then column
+   * and pillar and a longer wall run */
+  for (int i = 0; i <= 2; ++i) {
+    world_set(w, bx + i, gy + 2, bz + 3, BLK_STONE_STAIRS);
+    world_set(w, bx + i, gy + 2, bz + 4, BLK_STONE);
+  }
+  world_set(w, bx + 4, gy + 2, bz + 3, BLK_COLUMN);
+  world_set(w, bx + 5, gy + 2, bz + 3, BLK_PILLAR);
+  world_set(w, bx + 6, gy + 2, bz + 3, BLK_STONE_WALL);
+  world_set(w, bx + 7, gy + 2, bz + 3, BLK_STONE_WALL);
+  /* row C: a closed door and a closed gate in their frames, and an open door */
+  world_set(w, bx + 1, gy + 2, bz + 6, BLK_STONE_WALL);
+  world_set(w, bx + 2, gy + 2, bz + 6, BLK_DOOR);
+  world_set(w, bx + 2, gy + 3, bz + 6, BLK_DOOR);
+  world_set(w, bx + 3, gy + 2, bz + 6, BLK_STONE_WALL);
+  world_set(w, bx + 5, gy + 2, bz + 6, BLK_STONE_WALL);
+  world_set(w, bx + 6, gy + 2, bz + 6, BLK_GATE);
+  world_set(w, bx + 7, gy + 2, bz + 6, BLK_STONE_WALL);
+  world_set(w, bx + 10, gy + 2, bz + 5, BLK_STONE_WALL);
+  world_set(w, bx + 10, gy + 2, bz + 7, BLK_STONE_WALL);
+  world_set(w, bx + 10, gy + 2, bz + 6, BLK_DOOR_OPEN);
+  world_set(w, bx + 10, gy + 3, bz + 6, BLK_DOOR_OPEN);
+  s_abx = bx; s_aby = gy; s_abz = bz;
+  g->player.pos = v3((float)bx + 5, (float)gy + 4.4f, (float)bz + 11);
+  g->player.vel = v3(0, 0, 0);
+  g->player.yaw = g->cam.yaw = 0;
+  g->player.pitch = g->cam.pitch = -0.24f;
 }
 
 static void build_veg_demo(Game *g) {
@@ -613,6 +668,11 @@ int main(int argc, char **argv) {
     if (opt.test_glass && frame == 2 && game.state == FOX_PLAY) build_glass_demo(&game);
     if (opt.test_veg && frame == 2 && game.state == FOX_PLAY) build_veg_demo(&game);
     if (opt.test_mats && frame == 2 && game.state == FOX_PLAY) build_mats_demo(&game);
+    if (opt.test_build && frame == 2 && game.state == FOX_PLAY) build_arch_demo(&game);
+    if (opt.test_swing && frame == 3 && game.state == FOX_PLAY) {
+      swing_at(&game, s_abx + 6, s_aby + 2, s_abz + 6);
+      swing_at(&game, s_abx + 2, s_aby + 2, s_abz + 6);
+    }
 
     if (game.want_quit) running = false;
 
