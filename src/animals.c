@@ -188,24 +188,51 @@ static void bird_land(Animal *a, const World *w, float dt) {
 }
 
 /* The surface we want an animal to stand on: grass-ish and dry. Sand at the
- * pond edge is allowed so beaches get rabbits too. */
+ * pond edge is allowed so beaches get ducks, snow is taiga pasture and stone
+ * is the highlands' bare floor. */
 static bool ground_is_grassy(Block b) {
-  return b == BLK_GRASS || b == BLK_SAND || b == BLK_DIRT;
+  return b == BLK_GRASS || b == BLK_SAND || b == BLK_DIRT || b == BLK_SNOW || b == BLK_STONE;
 }
 
-/* Draw order inside the batch follows the atlas rows, so a mixed herd costs
- * fewer texture switches than one animal per species. */
-static const Species k_species_bag[25] = {
-    SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT,
-    SPECIES_CHICKEN, SPECIES_CHICKEN, SPECIES_CHICKEN,
-    SPECIES_FOX, SPECIES_FOX,
-    SPECIES_DEER, SPECIES_RABBIT,
-    SPECIES_BOAR, SPECIES_BOAR, SPECIES_WOLF, SPECIES_PANDA,
-    SPECIES_DUCK, SPECIES_DUCK, SPECIES_EAGLE,
-    SPECIES_FISH, SPECIES_FISH, SPECIES_TURTLE, SPECIES_AXOLOTL,
-    SPECIES_TIGER, SPECIES_WHITE_TIGER,
+/* What each climate's bag holds. An empty bag means nothing walks there -
+ * the desert stays empty - and the ocean is drawn by the swim branch, since
+ * its residents never touch ground. */
+typedef struct {
+  Species sp;
+  int n;
+} BagEntry;
+
+#define A_BAG_MAX 4 /* the largest bag below holds four entries */
+
+static const BagEntry k_bag[BI_COUNT][A_BAG_MAX] = {
+    [BI_OCEAN] = {{SPECIES_FISH, 3}, {SPECIES_AXOLOTL, 2}, {SPECIES_TURTLE, 2}},
+    [BI_BEACH] = {{SPECIES_DUCK, 3}},
+    [BI_DESERT] = {{SPECIES_COUNT, 0}},
+    [BI_SAVANNA] = {{SPECIES_DEER, 2}, {SPECIES_RABBIT, 3}, {SPECIES_CHICKEN, 2}},
+    [BI_PLAINS] = {{SPECIES_RABBIT, 3}, {SPECIES_CHICKEN, 3}, {SPECIES_DEER, 2}},
+    [BI_FOREST] = {{SPECIES_RABBIT, 4}, {SPECIES_CHICKEN, 3}, {SPECIES_DEER, 3}, {SPECIES_BOAR, 2}},
+    [BI_JUNGLE] = {{SPECIES_PANDA, 3}, {SPECIES_TIGER, 2}, {SPECIES_WHITE_TIGER, 1}},
+    [BI_TAIGA] = {{SPECIES_FOX, 4}, {SPECIES_WOLF, 2}},
+    [BI_HIGHLANDS] = {{SPECIES_EAGLE, 2}},
 };
-#define A_BAG_SIZE ((int)(sizeof(k_species_bag) / sizeof(k_species_bag[0])))
+
+static int bag_total(const BagEntry *bag) {
+  int total = 0;
+  for (int i = 0; i < A_BAG_MAX; ++i) total += bag[i].n;
+  return total;
+}
+
+static Species bag_pick(Biome bi, FoxRng *rng) {
+  const BagEntry *bag = k_bag[bi];
+  int total = bag_total(bag);
+  if (total == 0) return SPECIES_COUNT;
+  int r = rng_below(rng, total);
+  for (int i = 0; i < A_BAG_MAX; ++i) {
+    r -= bag[i].n;
+    if (r < 0) return bag[i].sp;
+  }
+  return SPECIES_COUNT;
+}
 
 /* ------------------------------------------------------------------- spawn */
 
@@ -223,6 +250,16 @@ static float swim_cruise(const World *w, int x, int z) {
   if (world_get(w, x, w->water_y - 1, z) != BLK_WATER) return -1.0f;
   if (!k_blocks[world_get(w, x, w->water_y - 2, z)].solid) return -1.0f;
   return (float)w->water_y + 0.3f;
+}
+
+/* What the herd tries to place at a column: the ocean gives its swimmers,
+ * any lake deep enough gives fish or axolotls, and dry land gives whatever
+ * the climate's bag holds - which may be nothing at all. */
+static Species species_for(const World *w, Biome bi, int x, int z, FoxRng *rng) {
+  if (bi == BI_OCEAN) return bag_pick(BI_OCEAN, rng);
+  if (swim_cruise(w, x, z) >= 0.0f && rng_below(rng, 3) == 0)
+    return (rng_below(rng, 2) == 0) ? SPECIES_FISH : SPECIES_AXOLOTL;
+  return bag_pick(bi, rng);
 }
 
 /* One attempt at a spot in the ring around the player. Cheap: two noise
@@ -247,7 +284,11 @@ static bool herd_try_spawn(Herd *h, const World *w, const Player *p) {
   int cx = x / CHUNK_XZ, cz = z / CHUNK_XZ;
   if (!world_chunk_ready(w, cx, cz)) return false;
 
-  Species sp = k_species_bag[rng_below(&h->rng, A_BAG_SIZE)];
+  /* The climate at this column decides who may live here: a desert draws
+   * nothing, a taiga draws foxes and wolves, the ocean draws swimmers. */
+  Biome bi = world_biome_at(w, x, z);
+  Species sp = species_for(w, bi, x, z, &h->rng);
+  if (sp == SPECIES_COUNT) return false;
   vec3 feet;
   if (is_swim(sp)) {
     /* fish, turtles and axolotls only appear where there is lake to swim in */

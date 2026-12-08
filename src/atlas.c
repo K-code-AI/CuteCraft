@@ -399,6 +399,42 @@ static void paint_leaves_c(T t, int r, int g, int b) {
 
 static void paint_leaves(T t) { paint_leaves_c(t, 58, 132, 52); }
 
+/* Cactus: green flesh with a darker rib down every eighth column and pale
+ * prickles between them, so the block reads as spiny from a distance. */
+static void paint_cactus(T t) {
+  tfill(t, 58, 128, 62, 255);
+  for (int x = 0; x < ATLAS_TILE; ++x)
+    if (x % 8 == 3)
+      for (int y = 0; y < ATLAS_TILE; ++y) tpx(t, x, y, 40, 98, 46, 255);
+  speckles(t, 26, 150, 190, 120, 1, 7);
+}
+
+/* Ice: pale blue with white cracks running diagonally and a few darker
+ * pockets, so a frozen lake reads as frozen from across the water. */
+static void paint_ice(T t) {
+  tfill(t, 156, 198, 230, 255);
+  for (int i = 0; i < 5; ++i) {
+    int x0 = (i * 7 + 3) % ATLAS_TILE, y0 = (i * 11 + 5) % ATLAS_TILE;
+    for (int k = 0; k < 10; ++k)
+      tpx(t, (x0 + k) % ATLAS_TILE, (y0 + k * 2) % ATLAS_TILE, 222, 240, 252, 255);
+  }
+  speckles(t, 18, 120, 160, 200, 1, 13);
+}
+
+/* Bamboo: two culms with node rings on a transparent card, drawn like the
+ * cross sprites so the icon and the world body agree. */
+static void paint_bamboo(T t) {
+  tfill(t, 0, 0, 0, 0);
+  for (int x = 6; x < 12; ++x)
+    for (int y = 0; y < ATLAS_TILE; ++y) tpx(t, x, y, 96, 168, 62, 255);
+  for (int x = 20; x < 26; ++x)
+    for (int y = 0; y < ATLAS_TILE; ++y) tpx(t, x, y, 78, 148, 54, 255);
+  for (int y = 5; y < ATLAS_TILE; y += 9) {
+    for (int x = 6; x < 12; ++x) tpx(t, x, y, 140, 196, 92, 255);
+    for (int x = 20; x < 26; ++x) tpx(t, x, y, 120, 176, 80, 255);
+  }
+}
+
 static void paint_stone(T t) {
   tgrain(t, 136, 136, 142, 12);
   speckles(t, 18, 118, 118, 124, 3, 31);
@@ -960,6 +996,13 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_CARPET_RED_VIOLET; paint_carpet(t, 184, 54, 128);
   t.tile = TL_PAINTING; paint_deco(t, 5);
   t.tile = TL_BOOKSHELF; paint_deco(t, 6);
+  /* biome flora, frozen water and the three new leaf types */
+  t.tile = TL_CACTUS; paint_cactus(t);
+  t.tile = TL_ICE; paint_ice(t);
+  t.tile = TL_BAMBOO; paint_bamboo(t);
+  t.tile = TL_LEAVES_SPRUCE; paint_leaves_c(t, 34, 84, 44);
+  t.tile = TL_LEAVES_JUNGLE; paint_leaves_c(t, 74, 166, 58);
+  t.tile = TL_LEAVES_ACACIA; paint_leaves_c(t, 106, 138, 52);
   t.tile = TL_STONE_BRICK; paint_arch(t, 0);
   t.tile = TL_DOOR_BOT; paint_arch(t, 1);
   t.tile = TL_DOOR_TOP; paint_arch(t, 2);

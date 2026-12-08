@@ -174,6 +174,13 @@ typedef enum {
   TL_CARPET_RED_VIOLET,
   TL_PAINTING,
   TL_BOOKSHELF,
+  /* Biome flora and frozen water, and the leaf types the tree species carry. */
+  TL_CACTUS,
+  TL_ICE,
+  TL_BAMBOO,
+  TL_LEAVES_SPRUCE,
+  TL_LEAVES_JUNGLE,
+  TL_LEAVES_ACACIA,
   TL_TILE_COUNT
 } AtlasTile;
 

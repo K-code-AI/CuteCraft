@@ -188,8 +188,36 @@ typedef enum {
   BLK_CARPET_BLUE_GREEN,
   BLK_CARPET_BLUE_VIOLET,
   BLK_CARPET_RED_VIOLET,
+  /* Biome flora and frozen water: the surface blocks each climate grows,
+     plus the three leaf types the tree species carry. */
+  BLK_CACTUS,
+  BLK_ICE,
+  BLK_BAMBOO,
+  BLK_SPRUCE_LEAVES,
+  BLK_JUNGLE_LEAVES,
+  BLK_ACACIA_LEAVES,
   BLK_COUNT
 } Block;
+
+/* Saves store one byte per block id, so the enum must never reach 256. */
+_Static_assert(BLK_COUNT <= 256, "block ids must fit in a save byte");
+
+/* The climates a world is cut into. Derived from the same noise fields the
+ * terrain uses, so a biome never disagrees with the ground under it: water
+ * depth first, then the rocky mask for highlands, then a temperature and a
+ * humidity field for the rest. */
+typedef enum {
+  BI_OCEAN = 0, /* deep water: the swimmers live here */
+  BI_BEACH,     /* the sand ring at the water line */
+  BI_DESERT,
+  BI_SAVANNA,
+  BI_PLAINS,
+  BI_FOREST,
+  BI_JUNGLE,
+  BI_TAIGA,
+  BI_HIGHLANDS,
+  BI_COUNT
+} Biome;
 
 /* Face order used by the mesher, the block table, and the models. */
 enum { FACE_XP = 0, FACE_XM, FACE_YP, FACE_YM, FACE_ZP, FACE_ZM, FACE_COUNT };
@@ -294,6 +322,10 @@ static inline bool chunk_inb(const World *w, int cx, int cz) {
 Chunk *world_chunk(const World *w, int cx, int cz);
 
 Block world_get(const World *w, int x, int y, int z); /* AIR outside the box */
+
+/* The climate at a column. Pure function of the seed: generation, the single
+ * voxel mirror and the herd all ask it and always get the same answer. */
+Biome world_biome_at(const World *w, int x, int z);
 
 /* The face a stair rises towards: the first opaque horizontal neighbour, or
    +x when there is none. Shared by the mesher and player collision so a

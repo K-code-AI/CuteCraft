@@ -146,6 +146,12 @@ const BlockInfo k_blocks[BLK_COUNT] = {
     [BLK_VINE] = {"VINE", ALL6(TL_V_VINE), 0, 0, 1, 0, CAT_VEG, SHAPE_VINE, 0, 0, 2},
     [BLK_OAK_LEAVES] = {"OAK LEAVES", ALL6(TL_LEAVES), 1, 0, 1, 0, CAT_NATURAL, SHAPE_FULL, 0, 0, 0},
     [BLK_BIRCH_LEAVES] = {"BIRCH LEAVES", ALL6(TL_LEAVES_BIRCH), 1, 0, 1, 0, CAT_NATURAL, SHAPE_FULL, 0, 0, 0},
+    [BLK_SPRUCE_LEAVES] = {"SPRUCE LEAVES", ALL6(TL_LEAVES_SPRUCE), 1, 0, 1, 0, CAT_NATURAL},
+    [BLK_JUNGLE_LEAVES] = {"JUNGLE LEAVES", ALL6(TL_LEAVES_JUNGLE), 1, 0, 1, 0, CAT_NATURAL},
+    [BLK_ACACIA_LEAVES] = {"ACACIA LEAVES", ALL6(TL_LEAVES_ACACIA), 1, 0, 1, 0, CAT_NATURAL},
+    [BLK_CACTUS] = {"CACTUS", ALL6(TL_CACTUS), 1, 1, 0, 0, CAT_NATURAL, SHAPE_FULL, 0, 0, 1},
+    [BLK_ICE] = {"ICE", ALL6(TL_ICE), 1, 1, 0, 0, CAT_NATURAL},
+    [BLK_BAMBOO] = {"BAMBOO", ALL6(TL_BAMBOO), 0, 0, 1, 0, CAT_VEG, SHAPE_CROSS, 0, 0, 1},
     [BLK_FLOWER_POT] = {"FLOWER POT", ALL6(TL_V_POT), 0, 0, 1, 0, CAT_VEG, SHAPE_POT, 0, 0, 1},
     [BLK_SANDSTONE] = {"SANDSTONE", ALL6(TL_SANDSTONE), 1, 1, 0, 0, CAT_STONE, SHAPE_FULL, 0, 0, 0},
     [BLK_RED_SANDSTONE] = {"RED SANDSTONE", ALL6(TL_RED_SANDSTONE), 1, 1, 0, 0, CAT_STONE, SHAPE_FULL, 0, 0, 0},
@@ -511,6 +517,76 @@ int world_surface_y(const World *w, int x, int z) {
   return fox_clampi(h, 2, w->height - 9);
 }
 
+/* ------------------------------------------------------------------ biomes */
+
+/* Temperature and humidity are two fbm fields, widened around the middle:
+ * raw 2-octave fbm barely leaves its own centre, which would leave one
+ * climate swallowing the map and the rest as rumour. */
+static float biome_temp(const World *w, int x, int z) {
+  float t = fbm2((float)x * 0.004f, (float)z * 0.004f, 2, w->seed ^ 0x8b105u);
+  t = 0.5f + (t - 0.5f) * 1.7f;
+  return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+}
+static float biome_moist(const World *w, int x, int z) {
+  float m = fbm2((float)x * 0.0045f + 37.2f, (float)z * 0.0045f - 11.9f, 2, w->seed ^ 0x51de7u);
+  m = 0.5f + (m - 0.5f) * 1.7f;
+  return m < 0.0f ? 0.0f : (m > 1.0f ? 1.0f : m);
+}
+
+/* Water first, then the rocky mask the column block already uses for bare
+ * stone, then temperature and humidity. Pure function of the seed: the
+ * generation pass, the single-voxel mirror and the herd all ask it and get
+ * the same answer, so a biome never disagrees with the ground under it. */
+/* The rocky mask: where the ground breaks through as bare stone. One helper
+ * so the surface dressing, the highlands biome and the tree rule all agree on
+ * where rock is; the wide, low-frequency window gives rock in readable
+ * patches instead of confetti. */
+static float rocky_mask(const World *w, int x, int z) {
+  return fox_smooth_between(0.68f, 0.84f,
+                            fbm2((float)x * 0.035f, (float)z * 0.035f, 2, w->seed ^ 0x91u));
+}
+
+static Biome biome_at_surf(const World *w, int x, int z, int surf) {
+  if (surf < w->water_y - 1) return BI_OCEAN;
+  if (surf <= w->water_y + 1) return BI_BEACH;
+  if (rocky_mask(w, x, z) > 0.5f && surf >= w->water_y + 3) return BI_HIGHLANDS;
+  float t = biome_temp(w, x, z), m = biome_moist(w, x, z);
+  if (t < 0.40f) return BI_TAIGA;
+  if (t > 0.62f) return m < 0.45f ? BI_DESERT : (m > 0.70f ? BI_JUNGLE : BI_SAVANNA);
+  return m > 0.52f ? BI_FOREST : BI_PLAINS;
+}
+
+Biome world_biome_at(const World *w, int x, int z) {
+  return biome_at_surf(w, x, z, world_surface_y(w, x, z));
+}
+
+/* How thickly a climate grows trees; zero leaves the floor bare. */
+static float biome_tree_mul(Biome b) {
+  switch (b) {
+  case BI_FOREST: return 1.25f;
+  case BI_TAIGA: return 1.1f;
+  case BI_JUNGLE: return 1.5f;
+  case BI_SAVANNA: return 0.5f;
+  case BI_PLAINS: return 0.35f;
+  case BI_HIGHLANDS: return 0.45f;
+  default: return 0.0f;
+  }
+}
+
+/* Deterministic cactus and bamboo stands: one hash per column decides whether
+ * it grows one and how tall, so the chunk pass and the single-voxel mirror
+ * agree without talking to each other. */
+static int cactus_height(const World *w, int x, int z) {
+  float h = fox_hashf(x, 13, z, w->seed ^ 0xcac7u);
+  if (h > 0.022f) return 0;
+  return 1 + (int)(fox_hashf(x, 14, z, w->seed ^ 0x5eedu) * 2.0f);
+}
+static int bamboo_height(const World *w, int x, int z) {
+  float h = fox_hashf(x, 15, z, w->seed ^ 0x6a6b7u);
+  if (h > 0.05f) return 0;
+  return 1 + (int)(fox_hashf(x, 16, z, w->seed ^ 0x7d1ed) * 2.0f);
+}
+
 /* Deterministic per-column feature tables, cheap enough to redo every time. */
 static int tree_cell_size(void) { return 6; }
 
@@ -519,28 +595,65 @@ typedef struct {
   int x, z;   /* trunk column */
   int base_y; /* ground level under the trunk */
   int trunk;  /* logs from base_y+1 up */
-  int species;
+  Biome bi;   /* climate that grew this tree */
+  Block log, leaves;
+  int rad;    /* canopy half-width */
+  int dy_lo, dy_hi; /* canopy layers around the trunk top */
 } TreePlan;
 
 static TreePlan tree_plan_at(const World *w, int cellx, int cellz) {
   TreePlan p;
   memset(&p, 0, sizeof(p));
   int cs = tree_cell_size();
-  float r = fox_hashf(cellx, cellz, 0, w->seed ^ 0x13579bd);
-  if (r > w->spec->tree_density) return p;
   float jx = fox_hashf(cellx, cellz, 1, w->seed ^ 0x2468acf);
   float jz = fox_hashf(cellx, cellz, 2, w->seed ^ 0x3579bdf);
   p.x = cellx * cs + (int)(jx * (float)(cs - 2)) + 1;
   p.z = cellz * cs + (int)(jz * (float)(cs - 2)) + 1;
   if (p.x < 2 || p.z < 2 || p.x > w->spec->sx - 3 || p.z > w->spec->sz - 3) return p;
+  /* the climate decides whether anything grows here, and how thickly */
+  p.bi = world_biome_at(w, p.x, p.z);
+  float mul = biome_tree_mul(p.bi);
+  if (mul <= 0.0f) return p;
+  float r = fox_hashf(cellx, cellz, 0, w->seed ^ 0x13579bd);
+  if (r > w->spec->tree_density * mul) return p;
   p.base_y = world_surface_y(w, p.x, p.z);
   if (p.base_y <= w->water_y + 1) return p; /* no trees in sand or water */
   /* keep trees off bare rock */
-  if (fox_smooth_between(0.74f, 0.86f, fbm2((float)p.x * 0.05f, (float)p.z * 0.05f, 2, w->seed ^ 0x91u)) > 0.5f)
+  if (rocky_mask(w, p.x, p.z) > 0.5f)
     return p;
+  /* every climate grows its own wood; the shape lives in the plan so the
+   * chunk pass and the single-voxel mirror build the same tree */
   float th = fox_hashf(cellx, cellz, 3, w->seed ^ 0xabcd1u);
-  p.trunk = 4 + (int)(th * 3.0f);
-  p.species = (int)(fox_hashf(cellx, cellz, 4, w->seed ^ 0x77u) * 2.0f);
+  switch (p.bi) {
+  case BI_TAIGA: /* a tall dark cone of spruce */
+    p.log = BLK_SPRUCE_LOG; p.leaves = BLK_SPRUCE_LEAVES;
+    p.trunk = 5 + (int)(th * 3.0f);
+    p.rad = 2; p.dy_lo = -1; p.dy_hi = 1;
+    break;
+  case BI_JUNGLE: /* broad canopy on a long trunk */
+    p.log = BLK_JUNGLE_LOG; p.leaves = BLK_JUNGLE_LEAVES;
+    p.trunk = 5 + (int)(th * 3.0f);
+    p.rad = 3; p.dy_lo = -2; p.dy_hi = 2;
+    break;
+  case BI_SAVANNA: /* flat-topped acacia, low and wide */
+    p.log = BLK_ACACIA_LOG; p.leaves = BLK_ACACIA_LEAVES;
+    p.trunk = 3 + (int)(th * 2.0f);
+    p.rad = 3; p.dy_lo = -1; p.dy_hi = 0;
+    break;
+  case BI_FOREST: { /* half oak, half birch */
+    int species = (int)(fox_hashf(cellx, cellz, 4, w->seed ^ 0x77u) * 2.0f);
+    if (species == 1) { p.log = BLK_BIRCH_LOG; p.leaves = BLK_BIRCH_LEAVES; }
+    else { p.log = BLK_LOG; p.leaves = BLK_LEAVES; }
+    p.trunk = 4 + (int)(th * 3.0f);
+    p.rad = 2; p.dy_lo = -2; p.dy_hi = 1;
+    break;
+  }
+  default: /* plains and highlands: lone oaks */
+    p.log = BLK_LOG; p.leaves = BLK_LEAVES;
+    p.trunk = 4 + (int)(th * 3.0f);
+    p.rad = 2; p.dy_lo = -2; p.dy_hi = 1;
+    break;
+  }
   p.ok = true;
   return p;
 }
@@ -579,9 +692,11 @@ static void chunk_put(Chunk *c, int height, int lx, int y, int lz, Block b, int 
   if (y + 1 > *top) *top = y + 1;
 }
 
-static Block column_block(const World *w, int x, int y, int z, int surf, float rocky) {
+static Block column_block(const World *w, int x, int y, int z, int surf, float rocky, Biome bi) {
   if (y > surf) {
-    return (y <= w->water_y) ? BLK_WATER : BLK_AIR;
+    if (y <= w->water_y)
+      return (bi == BI_TAIGA && y == w->water_y) ? BLK_ICE : BLK_WATER;
+    return BLK_AIR;
   }
   /* bed is the muddy floor of a lake; beach is the dry shore at or just above
    * the water line. They are mutually exclusive so the beach sandstone band
@@ -590,21 +705,25 @@ static Block column_block(const World *w, int x, int y, int z, int surf, float r
   bool beach = !bed && surf <= w->water_y + 1;
 
   if (y == surf) {
-    /* Patchy snow crowns the highest ground. Terrain here is gentle (no peak
-     * ever climbs far above the water line), so the snow line is a fixed height
-     * above the water rather than a fraction of a summit; the noise keeps the
-     * edge ragged. */
-    if (surf >= w->water_y + 4 && fbm2((float)x * 0.06f, (float)z * 0.06f, 2, w->seed ^ 0x5c0fu) > 0.45f)
-      return BLK_SNOW;
-    if (rocky > 0.5f) return BLK_STONE;
     if (bed) return BLK_CLAY;
+    /* each climate dresses its own ground: sand over the dunes, snow across
+     * the taiga, bare stone on the rocky highlands, grass everywhere else */
+    if (bi == BI_DESERT) return BLK_SAND;
     if (beach) return BLK_SAND;
+    if (bi == BI_TAIGA) return BLK_SNOW;
+    if (rocky > 0.5f) return BLK_STONE;
     return BLK_GRASS;
   }
   int depth = surf - y;
   if (bed && depth <= 3) return BLK_CLAY;
-  if (depth <= 2) return (beach || rocky > 0.5f) ? BLK_SAND : BLK_DIRT;
-  if (beach && depth <= 4) return BLK_SANDSTONE; /* sandstone band under the shore */
+  if (bi == BI_DESERT) {
+    /* deep sand over a sandstone band, so digging a well hits strata */
+    if (depth <= 3) return BLK_SAND;
+    if (depth <= 6) return BLK_SANDSTONE;
+  } else {
+    if (depth <= 2) return (beach || rocky > 0.5f) ? BLK_SAND : BLK_DIRT;
+    if (beach && depth <= 4) return BLK_SANDSTONE; /* sandstone band under the shore */
+  }
   if (depth <= 4 && rocky > 0.5f) return BLK_COBBLE;
   if (y <= 5) return BLK_SLATE;
   if (depth <= 5 && rocky > 0.5f) return BLK_STONE;
@@ -652,9 +771,9 @@ static Block surface_plant(const World *w, int x, int z) {
  * first" scan below stays short). */
 static Block generated_block(const World *w, int x, int y, int z) {
   int surf = world_surface_y(w, x, z);
-  float rocky = fox_smooth_between(0.74f, 0.86f,
-                                   fbm2((float)x * 0.05f, (float)z * 0.05f, 2, w->seed ^ 0x91u));
-  Block base = column_block(w, x, y, z, surf, rocky);
+  float rocky = rocky_mask(w, x, z);
+  Biome bi = world_biome_at(w, x, z);
+  Block base = column_block(w, x, y, z, surf, rocky, bi);
 
   const int cs = 6; /* tree_cell_size() */
   for (int tcx = x / cs - 1; tcx <= x / cs + 1; ++tcx) {
@@ -662,23 +781,24 @@ static Block generated_block(const World *w, int x, int y, int z) {
       TreePlan t = tree_plan_at(w, tcx, tcz);
       if (!t.ok) continue;
       int dx = x - t.x, dz = z - t.z;
-      if (dx == 0 && dz == 0 && y > t.base_y && y <= t.base_y + t.trunk) return BLK_LOG;
+      if (dx == 0 && dz == 0 && y > t.base_y && y <= t.base_y + t.trunk) return t.log;
       int cy = t.base_y + t.trunk + 1;
-      int rad = (t.species == 0) ? 2 : 3;
+      int rad = t.rad;
       int dy = y - cy;
-      if (dy < -2 || dy > rad - 1) continue;
+      if (dy < t.dy_lo || dy > t.dy_hi) continue;
       float dd = (float)(dx * dx + dz * dz) + (float)(dy * dy) * 1.5f;
       if (dd > (float)(rad * rad) + 1.5f) continue;
       if (fox_hashf(t.x + dx, cy + dy, t.z + dz, w->seed ^ 0xbeefu) < 0.17f) continue;
       bool blocked = false;
       for (int yy = cy - 2; yy < y && !blocked; ++yy) {
         int by = yy - cy;
+        if (by < t.dy_lo || by > t.dy_hi) continue;
         float bd = (float)(dx * dx + dz * dz) + (float)(by * by) * 1.5f;
         if (bd > (float)(rad * rad) + 1.5f) continue;
         if (fox_hashf(t.x + dx, yy, t.z + dz, w->seed ^ 0xbeefu) < 0.17f) continue;
-        if (column_block(w, x, yy, z, surf, rocky) != BLK_AIR) blocked = true;
+        if (column_block(w, x, yy, z, surf, rocky, bi) != BLK_AIR) blocked = true;
       }
-      if (!blocked) return BLK_LEAVES;
+      if (!blocked) return t.leaves;
     }
   }
 
@@ -697,6 +817,15 @@ static Block generated_block(const World *w, int x, int y, int z) {
       }
     }
   }
+  /* the desert cactus and the jungle bamboo: same per-column hashes as the
+   * chunk pass, checked after the boulder so a rock always wins the spot */
+  if (base == BLK_AIR && bi == BI_DESERT) {
+    int h = cactus_height(w, x, z);
+    if (y > surf && y <= surf + h) return BLK_CACTUS;
+  }
+  if (base == BLK_AIR && bi == BI_JUNGLE && y > surf && y <= surf + bamboo_height(w, x, z) &&
+      column_block(w, x, surf, z, surf, rocky, bi) == BLK_GRASS)
+    return BLK_BAMBOO;
   /* a tuft on an open grass column; the scatter pass in world_generate_chunk
    * writes the same rule, so an edit on top of one cancels out cleanly */
   if (y == surf + 1 && base == BLK_AIR &&
@@ -787,10 +916,10 @@ bool world_generate_chunk(World *w, int cx, int cz) {
       int wz = oz + lz;
       if (wz < 0 || wz >= w->spec->sz) continue;
       int surf = world_surface_y(w, wx, wz);
-      float rocky = fox_smooth_between(0.74f, 0.86f,
-                                       fbm2((float)wx * 0.05f, (float)wz * 0.05f, 2, w->seed ^ 0x91u));
+      float rocky = rocky_mask(w, wx, wz);
+      Biome bi = biome_at_surf(w, wx, wz, surf);
       for (int y = 0; y <= fox_maxi(surf, w->water_y); ++y) {
-        Block b = column_block(w, wx, y, wz, surf, rocky);
+        Block b = column_block(w, wx, y, wz, surf, rocky, bi);
         chunk_put(c, w->height, lx, y, lz, b, &top);
       }
     }
@@ -806,10 +935,10 @@ bool world_generate_chunk(World *w, int cx, int cz) {
       TreePlan t = tree_plan_at(w, tcx, tcz);
       if (!t.ok) continue;
       int lx = t.x - ox, lz = t.z - oz;
-      for (int i = 1; i <= t.trunk; ++i) chunk_put(c, w->height, lx, t.base_y + i, lz, BLK_LOG, &top);
+      for (int i = 1; i <= t.trunk; ++i) chunk_put(c, w->height, lx, t.base_y + i, lz, t.log, &top);
       int cy = t.base_y + t.trunk + 1;
-      int rad = (t.species == 0) ? 2 : 3;
-      for (int dy = -2; dy <= rad - 1; ++dy) {
+      int rad = t.rad;
+      for (int dy = t.dy_lo; dy <= t.dy_hi; ++dy) {
         for (int dx = -rad; dx <= rad; ++dx) {
           for (int dz = -rad; dz <= rad; ++dz) {
             float dd = (float)(dx * dx + dz * dz) + (float)(dy * dy) * 1.5f;
@@ -818,7 +947,7 @@ bool world_generate_chunk(World *w, int cx, int cz) {
             /* ragged silhouette */
             if (fox_hashf(t.x + dx, cy + dy, t.z + dz, w->seed ^ 0xbeefu) < 0.17f) continue;
             if (world_get(w, t.x + dx, cy + dy, t.z + dz) != BLK_AIR) continue;
-            chunk_put(c, w->height, lx + dx, cy + dy, lz + dz, BLK_LEAVES, &top);
+            chunk_put(c, w->height, lx + dx, cy + dy, lz + dz, t.leaves, &top);
           }
         }
       }
@@ -842,6 +971,33 @@ bool world_generate_chunk(World *w, int cx, int cz) {
             if (world_inb(w, bx, by, bz) && world_get(w, bx, by, bz) != BLK_AIR) continue;
             chunk_put(c, w->height, bx - ox, by, bz - oz, p.b, &top);
           }
+    }
+  }
+
+  /* cactus stands in the desert and bamboo in the jungle, on the open floor:
+   * the same per-column hashes the single-voxel mirror reads, placed before
+   * the tuft scatter so a stand always wins the spot */
+  for (int lx = 0; lx < CHUNK_XZ; ++lx) {
+    int wx = ox + lx;
+    if (wx < 0 || wx >= w->spec->sx) continue;
+    for (int lz = 0; lz < CHUNK_XZ; ++lz) {
+      int wz = oz + lz;
+      if (wz < 0 || wz >= w->spec->sz) continue;
+      Biome bi = world_biome_at(w, wx, wz);
+      if (bi != BI_DESERT && bi != BI_JUNGLE) continue;
+      int surf = world_surface_y(w, wx, wz);
+      if (bi == BI_DESERT) {
+        int h = cactus_height(w, wx, wz);
+        for (int i = 1; i <= h && surf + i < w->height; ++i)
+          if (world_get(w, wx, surf + i, wz) == BLK_AIR)
+            chunk_put(c, w->height, lx, surf + i, lz, BLK_CACTUS, &top);
+      } else {
+        if (world_get(w, wx, surf, wz) != BLK_GRASS) continue;
+        int h = bamboo_height(w, wx, wz);
+        for (int i = 1; i <= h && surf + i < w->height; ++i)
+          if (world_get(w, wx, surf + i, wz) == BLK_AIR)
+            chunk_put(c, w->height, lx, surf + i, lz, BLK_BAMBOO, &top);
+      }
     }
   }
 
