@@ -56,12 +56,13 @@ void world_spec_custom(int *sx, int *sy, int *sz);
  * lets you close, stand up and it remembers what you are. */
 typedef enum {
   FLEE_ALWAYS = 0,
-  FLEE_WHEN_STANDING, /* a crouched player is not a threat */
+  FLEE_WHEN_RUNNING, /* a crouched player is not a threat */
   FLEE_NEVER,
   FLEE_COUNT
 } FleePolicy;
 
-const char *flee_name(FleePolicy p);
+const char *flee_name(FleePolicy p);   /* token written to cutecraft.cfg */
+const char *flee_label(FleePolicy p);  /* words the Settings page shows */
 FleePolicy flee_by_name(const char *name, FleePolicy fallback);
 
 /* Herd size. ANIMAL_POOL is the array the creatures live in - the part that costs

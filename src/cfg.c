@@ -61,18 +61,26 @@ WorldPreset world_preset_by_name(const char *name, WorldPreset fallback) {
   return fallback;
 }
 
-static const char *const k_flee_names[FLEE_COUNT] = {"always", "standing", "never"};
+static const char *const k_flee_names[FLEE_COUNT] = {"always", "running", "never"};
 
 const char *flee_name(FleePolicy p) {
   return (p >= 0 && p < FLEE_COUNT) ? k_flee_names[p] : "?";
 }
 
+/* The page words the middle row in full; the file keeps the short token. */
+static const char *const k_flee_labels[FLEE_COUNT] = {"ALWAYS", "WHEN RUNNING", "NEVER"};
+
+const char *flee_label(FleePolicy p) {
+  return (p >= 0 && p < FLEE_COUNT) ? k_flee_labels[p] : "?";
+}
+
 FleePolicy flee_by_name(const char *name, FleePolicy fallback) {
-  /* "not crouching" is how the Settings page words the middle row, and someone
-     editing the file by hand will reach for that before they reach for the word
-     we picked. Both mean the same thing, so both work. */
-  if (!strcasecmp(name, "not_crouching") || !strcasecmp(name, "when standing"))
-    return FLEE_WHEN_STANDING;
+  /* The Settings page words the middle row WHEN RUNNING; the older file token
+     standing, plus the two plain-language guesses a hand editor might reach
+     for, mean the same thing, so all of them still load. */
+  if (!strcasecmp(name, "standing") || !strcasecmp(name, "not_crouching") ||
+      !strcasecmp(name, "when standing"))
+    return FLEE_WHEN_RUNNING;
   for (int i = 0; i < FLEE_COUNT; ++i)
     if (strcasecmp(name, k_flee_names[i]) == 0) return (FleePolicy)i;
   return fallback;
@@ -144,7 +152,7 @@ void cfg_defaults(Config *c) {
   c->preset = WP_MEDIUM;
   c->seed = 20231218u;
   c->animal_limit = ANIMAL_LIMIT_DEFAULT;
-  c->animals_flee = FLEE_WHEN_STANDING;
+  c->animals_flee = FLEE_WHEN_RUNNING;
   c->fps_cap = 60;
   c->render_scale_pct = 100;
   c->view_dist = 0;

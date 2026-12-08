@@ -264,7 +264,7 @@ static void opt_flip(Game *g, int opt) {
 static void opt_fmt(int opt, char *buf, size_t n) {
   switch (opt) {
   case OP_ANIMALS: snprintf(buf, n, "%d", cfg.animal_limit); break;
-  case OP_FLEE: snprintf(buf, n, "%s", flee_name(cfg.animals_flee)); break;
+  case OP_FLEE: snprintf(buf, n, "%s", flee_label(cfg.animals_flee)); break;
   case OP_SNEAK: snprintf(buf, n, "%s", cfg.sneak_hold ? "HOLD" : "TOGGLE"); break;
   case OP_SENSX: snprintf(buf, n, "%.1f", cfg.look_sens_x); break;
   case OP_SENSY: snprintf(buf, n, "%.1f", cfg.look_sens_y); break;
@@ -1428,9 +1428,10 @@ static void draw_settings(Game *g) {
          * width whatever the value is, or changing a value re-centres the row
          * and the text staggers sideways - the mistake every option shares, so
          * the fix has to be in the format, not per option. */
+        /* 12 is the longest value any option shows, WHEN RUNNING. */
         char val[32];
         opt_fmt(r->opt, val, sizeof(val));
-        snprintf(buf, sizeof(buf), "%-13s %-9s", r->label, val);
+        snprintf(buf, sizeof(buf), "%-13s %-12s", r->label, val);
       } else {
         snprintf(buf, sizeof(buf), "%s", r->label);
       }

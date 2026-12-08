@@ -230,7 +230,7 @@ static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, f
      Nothing else about the animal changes - it still wanders and grazes, it just
      does not decide your presence is worth a sprint. */
   bool shy = (h->flee_policy == FLEE_ALWAYS) ||
-             (h->flee_policy == FLEE_WHEN_STANDING && !p->sneak);
+             (h->flee_policy == FLEE_WHEN_RUNNING && !p->sneak);
   float dxp = p->pos.x - a->pos.x, dzp = p->pos.z - a->pos.z;
   float dp2 = dxp * dxp + dzp * dzp;
   bool close_now = shy && dp2 < A_FLEE_NEAR * A_FLEE_NEAR;
@@ -369,7 +369,7 @@ void herd_init(Herd *h, const World *w) {
   /* Sensible starting point for a herd nobody has configured yet; the game loop
      overwrites both from the Settings page every frame. */
   h->limit = ANIMAL_LIMIT_DEFAULT;
-  h->flee_policy = FLEE_WHEN_STANDING;
+  h->flee_policy = FLEE_WHEN_RUNNING;
 }
 
 static bool herd_chunk_loaded(const Herd *h, const World *w, const Animal *a) {
