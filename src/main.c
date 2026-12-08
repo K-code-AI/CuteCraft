@@ -43,6 +43,7 @@ typedef struct {
   int test_inv_tab;    /* --test-inv-tab N: open on category tab N */
   char test_inv_search[40]; /* --test-inv-search TEXT: prefill the search box */
   bool test_wood;         /* --test-wood: build the six-wood showcase near spawn */
+  bool test_glass;        /* --test-glass: build the glass and pane showcase near spawn */
   int species;       /* --species N: start in that form, for shots and QA */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
@@ -85,6 +86,7 @@ static void usage(const char *argv0) {
          "  --test-inv-tab N       inventory, on category tab N\n"
          "  --test-inv-search TXT  inventory, search box prefilled\n"
          "  --test-wood            build a six-wood showcase near spawn\n"
+         "  --test-glass           build a glass and pane showcase near spawn\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox, 4 boar,\n"
          "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
@@ -167,6 +169,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-inv")) o->test_inv = true;
     else if (!strcmp(a, "--test-inv-tab") && nxt) o->test_inv_tab = atoi(nxt), i++;
     else if (!strcmp(a, "--test-wood")) o->test_wood = true;
+    else if (!strcmp(a, "--test-glass")) o->test_glass = true;
     else if (!strcmp(a, "--test-inv-search") && nxt)
       snprintf(o->test_inv_search, sizeof(o->test_inv_search), "%s", nxt), i++;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
@@ -204,6 +207,27 @@ static void build_wood_demo(Game *g) {
   g->player.vel = v3(0, 0, 0);
   g->player.yaw = g->cam.yaw = 0;
   g->player.pitch = g->cam.pitch = -0.10f;
+}
+
+/* Glass showcase: a row of clear and stained blocks with a row of panes in
+   front, so the blended sub-pass can be checked against the terrain. */
+static void build_glass_demo(Game *g) {
+  static const int show[10] = {BLK_GLASS, BLK_GLASS_WHITE, BLK_GLASS_BLACK, BLK_GLASS_RED,
+                               BLK_GLASS_BLUE, BLK_GLASS_PANE, BLK_GLASS_WHITE_PANE,
+                               BLK_GLASS_BLACK_PANE, BLK_GLASS_RED_PANE, BLK_GLASS_BLUE_PANE};
+  World *w = &g->world;
+  int bx = (int)g->player.pos.x + 4, bz = (int)g->player.pos.z;
+  int gy = 0;
+  for (int y = w->height - 1; y >= 0; --y)
+    if (k_blocks[world_get(w, bx, y, bz)].solid) {
+      gy = y;
+      break;
+    }
+  for (int i = 0; i < 10; ++i) world_set(w, bx + i, gy + 2, bz, show[i]);
+  g->player.pos = v3((float)bx + 4.5f, (float)gy + 3, (float)bz + 8);
+  g->player.vel = v3(0, 0, 0);
+  g->player.yaw = g->cam.yaw = 0;
+  g->player.pitch = g->cam.pitch = -0.08f;
 }
 
 int main(int argc, char **argv) {
@@ -526,6 +550,7 @@ int main(int argc, char **argv) {
       if (opt.test_inv_search[0]) snprintf(game.inv_kb.text, sizeof(game.inv_kb.text), "%s", opt.test_inv_search);
     }
     if (opt.test_wood && frame == 2 && game.state == FOX_PLAY) build_wood_demo(&game);
+    if (opt.test_glass && frame == 2 && game.state == FOX_PLAY) build_glass_demo(&game);
 
     if (game.want_quit) running = false;
 

@@ -1,4 +1,6 @@
 #include "atlas.h"
+
+_Static_assert(TL_TILE_COUNT <= ATLAS_GRID * ATLAS_GRID, "atlas is full");
 #include "font.h"
 #include "util.h"
 
@@ -164,6 +166,26 @@ static void paint_plank_c(T t, int r, int g, int b) {
 }
 
 static void paint_plank(T t) { paint_plank_c(t, 176, 134, 86); }
+
+/* Glass: a solid frame around a see-through centre, plus one diagonal shine
+ * streak. Stains are the same recipe with a coloured body; alpha is what the
+ * blended pass multiplies, so the frame stays nearly solid and the body
+ * does not. */
+static void paint_glass_c(T t, int r, int g, int b, int a) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int edge = (x < 2 || x >= ATLAS_TILE - 2 || y < 2 || y >= ATLAS_TILE - 2) ? 1 : 0;
+      int n = jitter(x, y, t.tile, 3);
+      if (edge) {
+        tpx(t, x, y, fox_clampi(r + 70 + n, 0, 255), fox_clampi(g + 70 + n, 0, 255),
+            fox_clampi(b + 70 + n, 0, 255), 235);
+      } else {
+        int shine = ((x + y * 2) % 29 < 2) ? 60 : 0;
+        tpx(t, x, y, fox_clampi(r + shine + n, 0, 255), fox_clampi(g + shine + n, 0, 255),
+            fox_clampi(b + shine + n, 0, 255), fox_clampi(a + shine, 0, 255));
+      }
+    }
+}
 
 static void paint_leaves(T t) {
   /* clusters of green blobs with transparent gaps between them */
@@ -370,6 +392,29 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_SLATE; paint_slate(t);
   t.tile = TL_SAND; paint_sand(t);
   t.tile = TL_WATER; paint_water(t);
+  {
+    struct { int tile; int r, g, b, a; } gl[15] = {
+        {TL_GLASS, 198, 218, 228, 40},
+        {TL_GLASS_WHITE, 236, 238, 240, 150},
+        {TL_GLASS_BLACK, 34, 34, 40, 170},
+        {TL_GLASS_RED, 206, 44, 46, 150},
+        {TL_GLASS_YELLOW, 236, 196, 40, 150},
+        {TL_GLASS_BLUE, 48, 86, 196, 150},
+        {TL_GLASS_ORANGE, 230, 124, 36, 150},
+        {TL_GLASS_GREEN, 58, 158, 64, 150},
+        {TL_GLASS_VIOLET, 136, 66, 178, 150},
+        {TL_GLASS_RED_ORANGE, 226, 78, 38, 150},
+        {TL_GLASS_YELLOW_ORANGE, 240, 162, 34, 150},
+        {TL_GLASS_YELLOW_GREEN, 150, 190, 48, 150},
+        {TL_GLASS_BLUE_GREEN, 32, 150, 138, 150},
+        {TL_GLASS_BLUE_VIOLET, 82, 64, 182, 150},
+        {TL_GLASS_RED_VIOLET, 184, 54, 128, 150},
+    };
+    for (unsigned i = 0; i < sizeof(gl) / sizeof(gl[0]); ++i) {
+      t.tile = gl[i].tile;
+      paint_glass_c(t, gl[i].r, gl[i].g, gl[i].b, gl[i].a);
+    }
+  }
   t.tile = TL_WHITE; tfill(t, 255, 255, 255, 255);
   t.tile = TL_BLK_WHITE; paint_color(t, 238, 238, 240);
   t.tile = TL_BLK_BLACK; paint_color(t, 30, 30, 34);

@@ -222,7 +222,7 @@ Phases:
 5. [x] categories and search inside the inventory
 6. [x] white, black, light gray, dark gray blocks and concrete
 7. [x] six wood types: oak, birch, spruce, jungle, acacia, dark oak (log, planks, slab, stair, fence)
-8. [ ] glass: clear, panes, white and black stained, colour variations
+8. [x] glass: clear, panes, white and black stained, colour variations
 9. [ ] vegetation: short/tall grass, small/tall flowers, ferns, bushes, mushrooms, small plants, vines, leaf blocks, flower pots — non-solid, placed on ground
 10. [ ] materials: sandstone, red sandstone, terracotta, concrete, marble, polished stone, mossy stone, mossy bricks, cracked stone bricks, snow, clay
 11. [ ] shapes and architecture: stairs, half slabs, stone walls, fences, fence gates, pillars, columns, roof blocks
