@@ -11,14 +11,18 @@ Config cfg;
 static char g_dir[512] = ".";
 
 const WorldSpec *world_spec(WorldPreset p) {
-  /* Not const: the fourth row is the size the player dialled in on the New World
-   * page. The three shipped presets are never written to. Height is locked to
+  /* Not const: the custom row is the size the player dialled in on the New World
+   * page. The shipped presets are never written to. Height is locked to
    * WORLD_HEIGHT for every world; the page only offers the footprint. */
   static WorldSpec specs[WP_COUNT] = {
       {"small", 96, WORLD_HEIGHT, 96, 72, 17, 9.0f, 6.0f, 0.17f},
       {"medium", 128, WORLD_HEIGHT, 128, 96, 22, 13.0f, 13.0f, 0.14f},
       {"large", 192, WORLD_HEIGHT, 192, 80, 22, 16.0f, 19.0f, 0.12f},
       {"custom", 128, WORLD_HEIGHT, 128, 96, 22, 13.0f, 13.0f, 0.14f},
+      /* The experimental plane: the large preset's shape, walked as far as the
+       * player goes. Never written to; nothing holds the whole plane at once. */
+      {"experimental", EXPERIMENTAL_SIDE, WORLD_HEIGHT, EXPERIMENTAL_SIDE, 96, 22,
+       16.0f, 19.0f, 0.12f},
   };
   return &specs[fox_clampi((int)p, 0, WP_COUNT - 1)];
 }

@@ -108,6 +108,11 @@ typedef struct {
   int draws_last_frame;
   int tris_last_frame;
 
+  /* Where the chunk-eviction sweep currently is in the linear chunk grid. A
+   * cursor, not a scan: a full pass would cost one visit per chunk every
+   * frame, which on the experimental plane is 390k visits. */
+  int evict_at;
+
   /* Settings page: which page is open (PG_MAIN or a group), the cursor row on
    * it, the action whose button is being captured (-1 when idle). set_return
    * remembers whether the page was opened from the title or from the pause. */

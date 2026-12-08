@@ -21,6 +21,7 @@ typedef enum {
   WP_MEDIUM = 1,
   WP_LARGE = 2,
   WP_CUSTOM, /* whatever the player dialled in on the New World page */
+  WP_EXPERIMENTAL, /* streams as far as the player walks; never holds it all */
   WP_COUNT
 } WorldPreset;
 
@@ -45,6 +46,13 @@ WorldPreset world_preset_by_name(const char *name, WorldPreset fallback);
 #define CUSTOM_STEP 16 /* one chunk */
 #define CUSTOM_SIDE_MIN 32
 #define CUSTOM_SIDE_MAX 512
+
+/* The experimental preset is not a box the machine holds all at once: it is a
+ * 10000-by-10000 plane that streams columns in as the player walks and lets go
+ * of the ones behind (see stream_update). The limit is what the save format's
+ * 16-bit edit coordinates allow (32767) with room to spare, so a world this
+ * wide still saves every edit the player makes anywhere on it. */
+#define EXPERIMENTAL_SIDE 10000
 
 void world_spec_clamp_custom(int *sx, int *sy, int *sz);
 void world_spec_set_custom(int sx, int sy, int sz);

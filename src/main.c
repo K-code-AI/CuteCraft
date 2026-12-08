@@ -29,6 +29,7 @@ typedef struct {
   bool show_title;   /* force the title screen */
   bool cont;         /* jump straight into the saved game */
   bool test_save;    /* scripted save/load check, no input needed */
+  bool test_stream;  /* scripted eviction check on the experimental world */
   bool test_fx;      /* scripted block break, to see the chips */
   bool test_quit;    /* open the exit confirm so headless shots can see it */
   bool test_menu;    /* open the NEW WORLD page so headless shots can see it */
@@ -69,7 +70,7 @@ static void usage(const char *argv0) {
          "  --headless             EGL pbuffer, no window (automated checks)\n"
          "  --frames N             exit after N frames\n"
          "  --screenshot PATH      write a PPM of the last rendered frame\n"
-         "  --world small|medium|large\n"
+         "  --world small|medium|large|custom|experimental\n"
          "  --seed N\n"
          "  --cam yaw,pitch,rise   override the starting view (degrees, blocks)\n"
          "  --pos x,y,z            start at an exact position (debug shots)\n"
@@ -80,6 +81,8 @@ static void usage(const char *argv0) {
          "  --continue             skip the title and load the saved game\n"
          "  --show-title           force the title screen even with --world or --headless\n"
          "  --test-save            place and remove one block, save, reload, verify, exit\n"
+         "  --test-stream          walk far on the experimental world: prove chunks are\n"
+         "                         let go behind and the edit made before the walk survives\n"
          "  --test-fx              break a block under the crosshair, to shot the chips\n"
          "  --test-menu            open the NEW WORLD page (with --test-kb, the keyboard)\n"
          "  --test-model           open the form picker\n"
@@ -169,6 +172,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--show-title")) o->show_title = true;
     else if (!strcmp(a, "--continue")) o->cont = true;
     else if (!strcmp(a, "--test-save")) o->test_save = true;
+    else if (!strcmp(a, "--test-stream")) o->test_stream = true;
     else if (!strcmp(a, "--test-fx")) o->test_fx = true;
     else if (!strcmp(a, "--test-quit")) o->test_quit = true;
     else if (!strcmp(a, "--test-menu")) o->test_menu = true;
@@ -469,6 +473,12 @@ int main(int argc, char **argv) {
     return ok ? 0 : 1;
   }
   cfg_load(&cfg, cfgpath);
+  /* The streaming check only means anything on a world too big to hold:
+   * --test-stream forces the experimental plane whatever was asked for. */
+  if (opt.test_stream) {
+    opt.preset = WP_EXPERIMENTAL;
+    opt.preset_set = true;
+  }
   if (opt.preset_set) cfg.preset = opt.preset;
   if (opt.seed_set) cfg.seed = opt.seed;
 
@@ -757,6 +767,77 @@ int main(int argc, char **argv) {
         fox_log("TEST block after reload = %s", got == BLK_COBBLE ? "COBBLE" : "NOT COBBLE");
         fox_log(got == BLK_COBBLE ? "TEST PASS round trip" : "TEST FAIL expected COBBLE");
         quit_now = true;
+        }
+      }
+      if (quit_now) running = false;
+    }
+
+    /* Scripted check for the streaming world: the experimental plane cannot
+     * hold every column at once, so make one edit at home, fly far away until
+     * the eviction sweep lets the home chunks go, then come back and prove the
+     * chunk rebuilt itself from the seed with the edit still in it. */
+    if (opt.test_stream && game.state == FOX_PLAY) {
+      static int st_phase = 0, st_wait = 0;
+      static vec3 st_home;
+      static int st_vx, st_vy, st_vz; /* the test voxel, fixed for all phases */
+      bool quit_now = false;
+      ++st_wait;
+      if (st_phase == 0 && st_wait < 120) {
+        /* let streaming settle around spawn first */
+      } else if (st_phase == 0) {
+        int pcx = (int)game.player.pos.x / CHUNK_XZ;
+        int pcz = (int)game.player.pos.z / CHUNK_XZ;
+        Chunk *c = world_chunk(&game.world, pcx, pcz);
+        if (!c || !c->gen) { /* wait for the spawn chunk */ }
+        else {
+          st_vx = (int)game.player.pos.x;
+          st_vy = fox_clampi((int)game.player.pos.y + 2, 2, world_spec(cfg.preset)->sy - 3);
+          st_vz = (int)game.player.pos.z;
+          world_set(&game.world, st_vx, st_vy, st_vz, BLK_COBBLE);
+          st_home = game.player.pos;
+          fox_log("TEST stream: cobble at %d %d %d, log has %d edit(s)", st_vx, st_vy, st_vz,
+                  world_delta_count(&game.world));
+          /* fly 200 chunks away: no gravity, so the trip cannot fall anywhere */
+          game.player.flying = true;
+          game.player.pos = v3(st_home.x + 200.0f * CHUNK_XZ, 70.0f, st_home.z);
+          game.player.vel = v3(0.0f, 0.0f, 0.0f);
+          st_phase = 1;
+          st_wait = 0;
+        }
+      } else if (st_phase == 1) {
+        /* the far ground must appear while the home ground is let go */
+        int hcx = (int)st_home.x / CHUNK_XZ, hcz = (int)st_home.z / CHUNK_XZ;
+        Chunk *hc = world_chunk(&game.world, hcx, hcz);
+        int fcx = (int)game.player.pos.x / CHUNK_XZ, fcz = (int)game.player.pos.z / CHUNK_XZ;
+        Chunk *fc = world_chunk(&game.world, fcx, fcz);
+        bool gone = hc && !hc->gen && !hc->v;
+        if (gone && fc && fc->gen) {
+          fox_log("TEST stream: home chunk let go after %d frames, far chunk generated",
+                  st_wait);
+          game.player.pos = st_home;
+          game.player.vel = v3(0.0f, 0.0f, 0.0f);
+          game.player.flying = false;
+          st_phase = 2;
+          st_wait = 0;
+        } else if (st_wait > 1200) {
+          fox_log("TEST FAIL stream: eviction never happened (home gen=%d v=%p, far gen=%d)",
+                  hc ? (int)hc->gen : -1, hc ? (void *)hc->v : NULL, fc ? (int)fc->gen : -1);
+          quit_now = true;
+        }
+      } else if (st_phase == 2) {
+        int hcx = (int)st_home.x / CHUNK_XZ, hcz = (int)st_home.z / CHUNK_XZ;
+        Chunk *hc = world_chunk(&game.world, hcx, hcz);
+        if (hc && hc->gen) {
+          Block got = world_get(&game.world, st_vx, st_vy, st_vz);
+          int n = world_delta_count(&game.world);
+          fox_log("TEST stream: home chunk rebuilt, voxel = %s, log holds %d edit(s)",
+                  got == BLK_COBBLE ? "COBBLE" : "NOT COBBLE", n);
+          fox_log(got == BLK_COBBLE && n == 1 ? "TEST PASS stream round trip"
+                                              : "TEST FAIL expected the cobble to survive");
+          quit_now = true;
+        } else if (st_wait > 1200) {
+          fox_log("TEST FAIL stream: home chunk never came back");
+          quit_now = true;
         }
       }
       if (quit_now) running = false;

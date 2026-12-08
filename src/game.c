@@ -17,6 +17,14 @@
 
 #define LOAD_RADIUS 3
 
+/* Worlds of this many chunk columns or fewer keep every voxel they ever
+ * generated - the custom size tops out at 1024 columns, some 20 MB - because
+ * regenerating a column the player merely turns around to would pop. Bigger
+ * worlds (the experimental plane has 390625 columns) let columns beyond the
+ * visible shell go and rebuild them from the seed and the edit log when the
+ * player walks back. */
+#define KEEP_ALL_COLUMNS 4096
+
 static void say(Game *g, const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
@@ -403,6 +411,7 @@ static bool rebuild_world(Game *g, WorldPreset preset, uint32_t seed) {
   memset(&g->world, 0, sizeof(g->world));
   memset(&g->rend, 0, sizeof(g->rend));
   g->tex_atlas = g->tex_font = 0;
+  g->evict_at = 0; /* the new grid has its own shape; start the sweep over */
   if (!world_init(&g->world, preset, seed)) return false;
   if (!renderer_init(&g->rend, &g->world)) return false;
   atlas_build(&g->tex_atlas, &g->tex_font);
@@ -483,7 +492,6 @@ static bool stream_update(Game *g, int gen_budget, int mesh_budget, int max_r) {
   World *w = &g->world;
   int pcx = (int)(g->player.pos.x / CHUNK_XZ);
   int pcz = (int)(g->player.pos.z / CHUNK_XZ);
-  int r_out = fox_maxi(g->world.gx, g->world.gz) + 2;
   bool pending = false;
 
   /* dirty chunks (the player just edited them) get remeshed before anything */
@@ -538,18 +546,36 @@ static bool stream_update(Game *g, int gen_budget, int mesh_budget, int max_r) {
     }
   }
 
-  /* let go of GPU memory for chunks the player has left behind */
-  for (int cz = pcz - r_out; cz <= pcz + r_out; ++cz) {
-    for (int cx = pcx - r_out; cx <= pcx + r_out; ++cx) {
-      if (!chunk_inb(w, cx, cz)) continue;
-      int d = fox_maxi(abs(cx - pcx), abs(cz - pcz));
-      if (d > max_r + 2) {
-        Chunk *c = world_chunk(w, cx, cz);
-        if (c && c->has_mesh) {
-          c->has_mesh = false;
-          renderer_free_chunk(&g->rend, cx, cz);
-        }
-      }
+  /* Let go of the chunks behind the player. A full-grid pass every call would
+   * cost one visit per chunk - 390k on the experimental plane - so a cursor
+   * walks the linear chunk grid a slice at a time and wraps: every column is
+   * checked about once a second, however big the world. Meshes go as soon as a
+   * column leaves sight; on worlds too big to hold, the voxels go with them a
+   * chunk further out, and the seed plus the edit log rebuild the column when
+   * the player walks back. Worlds that fit keep every voxel they ever made -
+   * regenerating a column the player merely turns around to would pop. */
+  int total = w->gx * w->gz;
+  if (g->evict_at >= total) g->evict_at = 0;
+  int slice = fox_maxi(512, total / 60); /* a full sweep in about a second */
+  bool keep_voxels = (size_t)total <= KEEP_ALL_COLUMNS;
+  for (int k = 0; k < slice; ++k) {
+    int idx = g->evict_at;
+    g->evict_at = (idx + 1 == total) ? 0 : idx + 1;
+    int cx = idx % w->gx;
+    int cz = idx / w->gx;
+    int d = fox_maxi(abs(cx - pcx), abs(cz - pcz));
+    if (d <= max_r + 2) continue;
+    Chunk *c = &w->chunks[idx];
+    if (c->has_mesh) {
+      c->has_mesh = false;
+      renderer_free_chunk(&g->rend, cx, cz);
+    }
+    if (!keep_voxels && d > max_r + 3 && c->v) {
+      free(c->v);
+      c->v = NULL;
+      c->gen = 0;
+      c->dirty = 0;
+      c->top = 0;
     }
   }
   return pending;
