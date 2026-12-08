@@ -72,9 +72,11 @@ The stone shelf adds sandstone, red sandstone, terracotta, marble, polished ston
 mossy stone, mossy and cracked bricks, snow and clay.
 Stone stairs, slabs, capped walls, pillars and marble columns complete the build
 shelf, and the wood gate and two-cell door swing open and shut with R2 (or the place key).
+Stairs place facing you, and the selection outline hugs each block's real shape,
+so a slab, stair, pane, lantern or carpet is marked by its own silhouette.
 The light shelf adds torches, candles, standing and hanging lanterns and street
 lamps, all self-glowing three-dimensional objects rather than flat cards, plus
-carpets, wall paintings and bookshelves.
+carpets in every block colour, wall paintings and bookshelves.
 Middle click (or L2 on the pad) copies the block you are aiming at into the held slot.
 
 ## Animals
