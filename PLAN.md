@@ -109,7 +109,7 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 - Worldgen (seeded, ~40 ms at boot): smooth value-noise hills, grass top, 3 dirt, then stone, slate pockets, cobble/stone boulder clusters on slopes, scattered trees (log trunk + leaf canopy), a pond with sand edge if water is in scope.
 - Walls at world border are solid to bedrock so you cannot fall out; falling out of the world is impossible by design.
 
-## 6. Player: a fox
+## 6. Player forms
 
 - Rig of ~10 oriented boxes (body, chest, head, snout, 2 ears, tail in 2 segments, 4 legs) drawn by the shared box-rig renderer — same shader, same atlas, tinted per part.
 - Poses: idle breathing, walk/run with diagonal leg gait + tail sway, jump/fly streak, land squash. All sinusoidal, no keyframes.
@@ -120,9 +120,9 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 
 ## 7. Animals
 
-- 4 species, all box-rigs, no extra textures: rabbit, chicken, deer, and a wild fox (so the world is not empty of your own kind).
-- Up to 10 alive at once, spawned on grass chunks away from the player; despawn below the view radius and respawn ahead so the world feels populated without cost.
-- AI per animal, no pathfinding: idle → wander → graze/peck → alert → flee from the player inside 6 m. Edge detection so they do not walk off cliffs, simple turn-to-face, legs animate off the same routine as the player.
+- 12 species, all box-rigs: rabbit, chicken, deer, fox, boar, wolf and panda on the ground; duck and eagle that take off and fly low when spooked; fish, turtle and axolotl that swim the lakes.
+- Up to 10 alive at once, spawned on grass chunks away from the player (swimmers in lake columns); despawn below the view radius and respawn ahead so the world feels populated without cost.
+- AI per animal, no pathfinding: idle → wander → graze/peck → alert → flee from the player inside 6 m; birds climb, cruise and land instead; swimmers hold a depth under the surface and steer away from shores. Edge detection so they do not walk off cliffs, simple turn-to-face, legs animate off the same routine as the player.
 - Animals cannot be hurt in v1 (creative, peaceful) — they scatter instead.
 
 ## 8. Controls (R36S, remappable table in `cfg.h`)
@@ -164,7 +164,7 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 - **M1 Renderer core** — done. One shader, procedural atlas and font, chunk meshing with baked AO, fog, verified by headless screenshots.
 - **M2 World** — done. Storage, worldgen, meshing, frustum and distance culling, DDA raycast, break and place, highlight, streaming across all three presets.
 - **M3 Player** — done. Fox rig, AABB physics, creative flight, 1st/3rd person toggle.
-- **M4 Animals** — done. Four species from the shared box rigs, rate-limited spawn and despawn, wander/graze/flee, interpolated animation, one draw call for the whole herd.
+- **M4 Animals** — done. Twelve species from the shared box rigs - walkers, birds that fly and swimmers - with rate-limited spawn and despawn, wander/graze/flee, interpolated animation, one draw call for the whole herd.
 - **M5 UI + persistence** — done. Crosshair, 21-slot hotbar, block labels and fps, title and new-world screens, pause menu and help overlay, save/load round trip, block-break chips, footstep dust and the procedural sound effects.
 - **M5b follow-up** — the target outline is drawn without a depth test, so an edge can streak across the screen when the aimed voxel is right at the camera; it is skipped inside 1.2 blocks of the eye, and normal aiming (a face you can see) draws a clean cube.
 - **M6 Port** — scripts and docs are in (`make device`, `tools/install-port.sh`), measured on no hardware yet.

@@ -69,7 +69,8 @@ The title offers CONTINUE LAST PLAYED, LOAD WORLD, NEW WORLD and SETTINGS; the f
 two are dimmed until a save exists and the cursor then starts on NEW WORLD.
 CONTINUE LAST PLAYED jumps into the newest save, LOAD WORLD lists every saved world
 newest first and passes the chosen one on, and both go through a form picker: a
-carousel of the four forms with a turning 3D preview of the one selected. Left / right
+carousel of the playable forms - every species in the world except the fish and the
+eagle - with a turning 3D preview of the one selected. Left / right
 turns the selection - tap for one form at a time, hold to spin through them - and `A`
 puts it on. The form is a session choice - it is never written to the save, and every
 form keeps the same camera and eye height.

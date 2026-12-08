@@ -1,11 +1,11 @@
 # CuteCraft
 
 A small creative block-building game for the R36S handheld (RK3326, Mali-G31, 1 GB RAM,
-OpenGL ES 2.0). Dig and place blocks, fly, walk around as a fox, and watch the animals
-graze on the hills. No infinite terrain and no multiplayer — a world you can actually
-finish exploring on a device with a D-pad.
+OpenGL ES 2.0). Dig and place blocks, fly, walk around as a rabbit, a wolf or a panda,
+and watch the animals graze on the hills. No infinite terrain and no multiplayer — a
+world you can actually finish exploring on a device with a D-pad.
 
-Everything is procedural: the block textures, the font, the fox, the animals and the
+Everything is procedural: the block textures, the font, the animals and the
 terrain all come from C code, so the install has **zero asset files**.
 
 ## Build and run (desktop)
@@ -63,6 +63,13 @@ Nine natural blocks — grass, dirt, log, plank, leaves, stone, cobble, slate, s
 water, and **all twelve colours of the artist's wheel**: red, yellow and blue, then orange,
 green and violet, then the six tertiaries between them. The hotbar carries the whole set in
 wheel order.
+
+## Animals
+
+Twelve species share the world: rabbits, chickens, deer, foxes, boars, wolves and pandas
+wander and graze; ducks and eagles take off when spooked, fly low over the hills and come
+down again; fish, turtles and axolotls swim the lakes. Every species except the fish and
+the eagle can be the form you walk around as, chosen on the form picker.
 
 ## Feel
 
