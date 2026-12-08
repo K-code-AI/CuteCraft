@@ -352,6 +352,15 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_PAW; tgrain(t, 58, 46, 42, 6);
   t.tile = TL_EAR_INNER; tgrain(t, 128, 78, 84, 7);
   t.tile = TL_EYE; paint_eye(t);
+  t.tile = TL_BOAR_BROWN; paint_fur(t, 96, 66, 44, 7);
+  t.tile = TL_WOLF_GRAY; paint_fur(t, 118, 118, 124, 7);
+  t.tile = TL_WOLF_CREAM; paint_fur(t, 214, 210, 200, 8);
+  t.tile = TL_DUCK_BROWN; paint_fur(t, 148, 106, 60, 8);
+  t.tile = TL_DUCK_GREEN; paint_fur(t, 52, 108, 62, 7);
+  t.tile = TL_EAGLE_BROWN; paint_fur(t, 74, 56, 40, 6);
+  t.tile = TL_FISH_BLUE; tgrain(t, 74, 116, 168, 9);
+  t.tile = TL_TURTLE_SHELL; tgrain(t, 78, 122, 66, 8);
+  t.tile = TL_AXO_PINK; paint_fur(t, 236, 158, 168, 7);
 
 
   glGenTextures(1, out_atlas);

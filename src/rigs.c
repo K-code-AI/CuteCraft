@@ -11,6 +11,14 @@ const char *species_name(Species s) {
     case SPECIES_CHICKEN: return "chicken";
     case SPECIES_DEER: return "deer";
     case SPECIES_FOX: return "fox";
+    case SPECIES_BOAR: return "boar";
+    case SPECIES_WOLF: return "wolf";
+    case SPECIES_DUCK: return "duck";
+    case SPECIES_EAGLE: return "eagle";
+    case SPECIES_FISH: return "fish";
+    case SPECIES_TURTLE: return "turtle";
+    case SPECIES_PANDA: return "panda";
+    case SPECIES_AXOLOTL: return "axolotl";
     default: return "creature";
   }
 }
@@ -206,6 +214,160 @@ static int rig_deer(BoxInst *out, int max, const RigFrame *f, float ph, float sp
   return n;
 }
 
+static int rig_boar(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  n = push(out, n, max, f, 0, 0.44f, 0.02f, 0.16f, 0.15f, 0.28f, TL_BOAR_BROWN);
+  n = push(out, n, max, f, 0, 0.56f, -0.12f, 0.13f, 0.07f, 0.12f, TL_BOAR_BROWN); /* shoulder hump */
+  n = push_h(out, n, max, f, pitch, 0, 0.50f, -0.32f, 0.12f, 0.11f, 0.11f, TL_BOAR_BROWN);
+  n = push_h(out, n, max, f, pitch, 0, 0.45f, -0.45f, 0.055f, 0.045f, 0.05f, TL_FUR_DARK);
+  n = push_h(out, n, max, f, pitch, 0.05f, 0.42f, -0.47f, 0.012f, 0.03f, 0.012f, TL_TAIL_TIP);
+  n = push_h(out, n, max, f, pitch, -0.05f, 0.42f, -0.47f, 0.012f, 0.03f, 0.012f, TL_TAIL_TIP);
+  n = push_eyes(out, n, max, f, true, pitch, -0.43f, 0.55f, 0.02f, 0.055f);
+  n = push_h(out, n, max, f, pitch, 0.08f, 0.62f, -0.30f, 0.03f, 0.045f, 0.012f, TL_BOAR_BROWN);
+  n = push_h(out, n, max, f, pitch, -0.08f, 0.62f, -0.30f, 0.03f, 0.045f, 0.012f, TL_BOAR_BROWN);
+  for (int i = 0; i < 4; ++i) {
+    float sx = (i & 1) ? 0.09f : -0.09f;
+    float z = (i < 2) ? -0.18f : 0.22f;
+    float off = leg_off(ph * 1.8f, (i == 0 || i == 3) ? 0 : 2, sp, 0.10f);
+    n = push(out, n, max, f, sx, 0.16f, z + off, 0.04f, 0.16f, 0.045f, TL_BOAR_BROWN);
+    n = push(out, n, max, f, sx, 0.035f, z + off * 1.2f, 0.042f, 0.035f, 0.05f, TL_FUR_DARK);
+  }
+  n = push(out, n, max, f, 0, 0.50f, 0.30f, 0.02f, 0.02f, 0.05f, TL_BOAR_BROWN);
+  return n;
+}
+
+static int rig_wolf(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  float sway = sinf(ph * 0.5f) * 0.035f * (0.3f + sp);
+  n = push(out, n, max, f, 0, 0.46f, 0.02f, 0.15f, 0.14f, 0.30f, TL_WOLF_GRAY);
+  n = push(out, n, max, f, 0, 0.36f, 0.00f, 0.12f, 0.05f, 0.26f, TL_WOLF_CREAM);
+  n = push_h(out, n, max, f, pitch, 0, 0.62f, -0.32f, 0.11f, 0.10f, 0.11f, TL_WOLF_GRAY);
+  n = push_h(out, n, max, f, pitch, 0, 0.58f, -0.46f, 0.045f, 0.04f, 0.07f, TL_WOLF_CREAM);
+  n = push_h(out, n, max, f, pitch, 0, 0.59f, -0.53f, 0.02f, 0.016f, 0.018f, TL_FUR_BLACK);
+  n = push_eyes(out, n, max, f, true, pitch, -0.43f, 0.66f, 0.024f, 0.06f);
+  n = push_h(out, n, max, f, pitch, 0.07f, 0.74f, -0.30f, 0.03f, 0.05f, 0.012f, TL_WOLF_GRAY);
+  n = push_h(out, n, max, f, pitch, -0.07f, 0.74f, -0.30f, 0.03f, 0.05f, 0.012f, TL_WOLF_GRAY);
+  for (int i = 0; i < 4; ++i) {
+    float sx = (i & 1) ? 0.10f : -0.10f;
+    float z = (i < 2) ? -0.20f : 0.24f;
+    float off = leg_off(ph * 1.9f, (i == 0 || i == 3) ? 0 : 2, sp, 0.11f);
+    float lift = fox_maxf(0.0f, cosf(ph * 1.9f + ((i == 0 || i == 3) ? 0.0f : 3.1415926f))) * 0.05f * sp;
+    n = push(out, n, max, f, sx, 0.20f + lift * 0.5f, z + off, 0.04f, 0.20f, 0.045f, TL_WOLF_GRAY);
+    n = push(out, n, max, f, sx, 0.04f + lift, z + off * 1.2f, 0.042f, 0.04f, 0.05f, TL_FUR_BLACK);
+  }
+  n = push(out, n, max, f, sway, 0.50f, 0.32f, 0.055f, 0.055f, 0.12f, TL_WOLF_GRAY);
+  n = push(out, n, max, f, sway * 1.6f, 0.54f, 0.44f, 0.05f, 0.05f, 0.09f, TL_WOLF_CREAM);
+  return n;
+}
+
+static int rig_duck(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  float bob = sinf(ph * 2.0f) * 0.02f * (0.4f + sp);
+  float flap = sinf(ph * 3.0f) * 0.05f * sp;
+  n = push(out, n, max, f, 0, 0.24f + bob, 0.0f, 0.11f, 0.11f, 0.15f, TL_DUCK_BROWN);
+  n = push(out, n, max, f, 0.11f, 0.26f + bob + flap, 0.0f, 0.02f, 0.07f, 0.10f, TL_DUCK_BROWN);
+  n = push(out, n, max, f, -0.11f, 0.26f + bob - flap, 0.0f, 0.02f, 0.07f, 0.10f, TL_DUCK_BROWN);
+  n = push(out, n, max, f, 0, 0.40f + bob, -0.13f, 0.07f, 0.08f, 0.075f, TL_DUCK_GREEN);
+  n = push(out, n, max, f, 0, 0.38f + bob, -0.235f, 0.035f, 0.02f, 0.045f, TL_CHICK_BEAK);
+  n = push_eyes(out, n, max, f, false, pitch, -0.21f, 0.43f + bob, 0.018f, 0.05f);
+  n = push(out, n, max, f, 0, 0.32f + bob, 0.14f, 0.03f, 0.04f, 0.05f, TL_DUCK_BROWN);
+  float lo = leg_off(ph * 2.0f, 0, sp, 0.05f);
+  n = push(out, n, max, f, 0.045f, 0.07f, 0.0f + lo, 0.016f, 0.06f, 0.016f, TL_CHICK_BEAK);
+  n = push(out, n, max, f, -0.045f, 0.07f, 0.0f - lo, 0.016f, 0.06f, 0.016f, TL_CHICK_BEAK);
+  n = push(out, n, max, f, 0.045f, 0.015f, 0.02f + lo, 0.03f, 0.012f, 0.04f, TL_CHICK_BEAK);
+  n = push(out, n, max, f, -0.045f, 0.015f, 0.02f - lo, 0.03f, 0.012f, 0.04f, TL_CHICK_BEAK);
+  return n;
+}
+
+static int rig_eagle(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  float flap = sinf(ph * 3.0f) * 0.09f * sp;
+  n = push(out, n, max, f, 0, 0.34f, 0.0f, 0.13f, 0.13f, 0.20f, TL_EAGLE_BROWN);
+  n = push(out, n, max, f, 0, 0.48f, -0.16f, 0.08f, 0.08f, 0.085f, TL_CHICK_WHITE);
+  n = push(out, n, max, f, 0, 0.46f, -0.26f, 0.03f, 0.025f, 0.05f, TL_CHICK_BEAK);
+  n = push_eyes(out, n, max, f, false, pitch, -0.24f, 0.51f, 0.018f, 0.05f);
+  n = push(out, n, max, f, 0.14f, 0.36f + flap, 0.0f, 0.025f, 0.09f, 0.16f, TL_EAGLE_BROWN);
+  n = push(out, n, max, f, -0.14f, 0.36f - flap, 0.0f, 0.025f, 0.09f, 0.16f, TL_EAGLE_BROWN);
+  n = push(out, n, max, f, 0, 0.36f, 0.20f, 0.05f, 0.02f, 0.08f, TL_CHICK_WHITE);
+  float lo = leg_off(ph * 2.0f, 0, sp, 0.04f);
+  n = push(out, n, max, f, 0.05f, 0.12f, 0.0f + lo, 0.015f, 0.10f, 0.015f, TL_CHICK_BEAK);
+  n = push(out, n, max, f, -0.05f, 0.12f, 0.0f - lo, 0.015f, 0.10f, 0.015f, TL_CHICK_BEAK);
+  return n;
+}
+
+static int rig_fish(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  float sway = sinf(ph * 4.0f) * 0.06f * (0.3f + sp);
+  n = push(out, n, max, f, 0, 0.18f, 0.0f, 0.06f, 0.08f, 0.16f, TL_FISH_BLUE);
+  n = push(out, n, max, f, 0, 0.28f, 0.02f, 0.012f, 0.04f, 0.07f, TL_BLUE);
+  n = push(out, n, max, f, 0.07f, 0.16f, 0.02f, 0.04f, 0.012f, 0.04f, TL_BLUE);
+  n = push(out, n, max, f, -0.07f, 0.16f, 0.02f, 0.04f, 0.012f, 0.04f, TL_BLUE);
+  n = push(out, n, max, f, sway, 0.18f, 0.20f, 0.015f, 0.07f, 0.05f, TL_FISH_BLUE);
+  n = push_eyes(out, n, max, f, false, pitch, -0.16f, 0.20f, 0.016f, 0.04f);
+  (void)pitch;
+  return n;
+}
+
+static int rig_turtle(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  n = push(out, n, max, f, 0, 0.20f, 0.0f, 0.16f, 0.10f, 0.18f, TL_TURTLE_SHELL);
+  n = push(out, n, max, f, 0, 0.13f, 0.0f, 0.15f, 0.04f, 0.17f, TL_RABBIT_TAN);
+  n = push_h(out, n, max, f, pitch, 0, 0.20f, -0.22f, 0.06f, 0.055f, 0.07f, TL_RABBIT_TAN);
+  n = push_eyes(out, n, max, f, true, pitch, -0.29f, 0.22f, 0.015f, 0.035f);
+  for (int i = 0; i < 4; ++i) {
+    float sx = (i & 1) ? 0.11f : -0.11f;
+    float z = (i < 2) ? -0.10f : 0.11f;
+    float off = leg_off(ph * 1.6f, (i == 0 || i == 3) ? 0 : 2, sp, 0.06f);
+    n = push(out, n, max, f, sx, 0.06f, z + off, 0.045f, 0.06f, 0.05f, TL_RABBIT_TAN);
+  }
+  n = push(out, n, max, f, 0, 0.16f, 0.19f, 0.02f, 0.02f, 0.04f, TL_RABBIT_TAN);
+  return n;
+}
+
+static int rig_panda(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  n = push(out, n, max, f, 0, 0.34f, 0.0f, 0.16f, 0.15f, 0.20f, TL_CHICK_WHITE);
+  n = push(out, n, max, f, 0, 0.42f, -0.10f, 0.165f, 0.08f, 0.10f, TL_FUR_BLACK);
+  n = push_h(out, n, max, f, pitch, 0, 0.52f, -0.16f, 0.12f, 0.11f, 0.11f, TL_CHICK_WHITE);
+  n = push_h(out, n, max, f, pitch, 0.05f, 0.54f, -0.26f, 0.035f, 0.045f, 0.012f, TL_FUR_BLACK);
+  n = push_h(out, n, max, f, pitch, -0.05f, 0.54f, -0.26f, 0.035f, 0.045f, 0.012f, TL_FUR_BLACK);
+  n = push_eyes(out, n, max, f, true, pitch, -0.27f, 0.545f, 0.016f, 0.05f);
+  n = push_h(out, n, max, f, pitch, 0, 0.50f, -0.28f, 0.025f, 0.02f, 0.015f, TL_FUR_BLACK);
+  n = push_h(out, n, max, f, pitch, 0.09f, 0.62f, -0.14f, 0.045f, 0.045f, 0.02f, TL_FUR_BLACK);
+  n = push_h(out, n, max, f, pitch, -0.09f, 0.62f, -0.14f, 0.045f, 0.045f, 0.02f, TL_FUR_BLACK);
+  n = push(out, n, max, f, 0.16f, 0.30f, -0.02f, 0.05f, 0.10f, 0.06f, TL_FUR_BLACK);
+  n = push(out, n, max, f, -0.16f, 0.30f, -0.02f, 0.05f, 0.10f, 0.06f, TL_FUR_BLACK);
+  for (int i = 0; i < 4; ++i) {
+    float sx = (i & 1) ? 0.09f : -0.09f;
+    float z = (i < 2) ? -0.10f : 0.12f;
+    float off = leg_off(ph * 1.6f, (i == 0 || i == 3) ? 0 : 2, sp, 0.08f);
+    n = push(out, n, max, f, sx, 0.12f, z + off, 0.055f, 0.12f, 0.06f, TL_FUR_BLACK);
+  }
+  n = push(out, n, max, f, 0, 0.30f, 0.20f, 0.05f, 0.05f, 0.04f, TL_CHICK_WHITE);
+  return n;
+}
+
+static int rig_axolotl(BoxInst *out, int max, const RigFrame *f, float ph, float sp, float pitch) {
+  int n = 0;
+  float sway = sinf(ph * 3.0f) * 0.05f * (0.3f + sp);
+  n = push(out, n, max, f, 0, 0.16f, 0.02f, 0.08f, 0.07f, 0.16f, TL_AXO_PINK);
+  n = push(out, n, max, f, 0, 0.18f, -0.18f, 0.09f, 0.07f, 0.08f, TL_AXO_PINK);
+  n = push_eyes(out, n, max, f, false, pitch, -0.26f, 0.21f, 0.016f, 0.045f);
+  n = push(out, n, max, f, 0.10f, 0.26f, -0.15f, 0.012f, 0.05f, 0.012f, TL_RED_ORANGE);
+  n = push(out, n, max, f, -0.10f, 0.26f, -0.15f, 0.012f, 0.05f, 0.012f, TL_RED_ORANGE);
+  n = push(out, n, max, f, 0.11f, 0.20f, -0.19f, 0.012f, 0.045f, 0.012f, TL_RED_ORANGE);
+  n = push(out, n, max, f, -0.11f, 0.20f, -0.19f, 0.012f, 0.045f, 0.012f, TL_RED_ORANGE);
+  n = push(out, n, max, f, sway, 0.16f, 0.22f, 0.05f, 0.05f, 0.08f, TL_AXO_PINK);
+  n = push(out, n, max, f, sway * 1.5f, 0.17f, 0.30f, 0.035f, 0.04f, 0.05f, TL_AXO_PINK);
+  for (int i = 0; i < 4; ++i) {
+    float sx = (i & 1) ? 0.07f : -0.07f;
+    float z = (i < 2) ? -0.08f : 0.10f;
+    float off = leg_off(ph * 2.2f, (i == 0 || i == 3) ? 0 : 2, sp, 0.04f);
+    n = push(out, n, max, f, sx, 0.06f, z + off, 0.03f, 0.05f, 0.03f, TL_AXO_PINK);
+  }
+  return n;
+}
+
 int rig_animal(BoxInst *out, int max, Species s, vec3 pos, float yaw, float ph, float sp,
                float head_pitch, float scale) {
   RigFrame f;
@@ -216,6 +378,19 @@ int rig_animal(BoxInst *out, int max, Species s, vec3 pos, float yaw, float ph, 
     case SPECIES_CHICKEN: return rig_chicken(out, max, &f, ph, speed01, head_pitch);
     case SPECIES_DEER: return rig_deer(out, max, &f, ph, speed01, head_pitch);
     case SPECIES_FOX: return rig_fox(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_BOAR: return rig_boar(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_WOLF: return rig_wolf(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_DUCK: return rig_duck(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_EAGLE: return rig_eagle(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_FISH: return rig_fish(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_TURTLE: return rig_turtle(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_PANDA: return rig_panda(out, max, &f, ph, speed01, head_pitch);
+    case SPECIES_AXOLOTL: return rig_axolotl(out, max, &f, ph, speed01, head_pitch);
     default: return 0;
   }
+}
+
+bool species_playable(Species s) {
+  /* Fish and eagle only make sense as wildlife; the player picker skips them. */
+  return s != SPECIES_FISH && s != SPECIES_EAGLE;
 }

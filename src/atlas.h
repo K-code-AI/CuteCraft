@@ -65,6 +65,15 @@ typedef enum {
   TL_PAW,
   TL_EAR_INNER,
   TL_EYE, /* white with one black pupil: what the rigs' eyes are painted with */
+  TL_BOAR_BROWN,
+  TL_WOLF_GRAY,
+  TL_WOLF_CREAM,
+  TL_DUCK_BROWN,
+  TL_DUCK_GREEN,
+  TL_EAGLE_BROWN,
+  TL_FISH_BLUE,
+  TL_TURTLE_SHELL,
+  TL_AXO_PINK,
   TL_FREE_1,
   TL_FREE_2,
   TL_TILE_COUNT
