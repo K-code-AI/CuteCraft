@@ -299,6 +299,8 @@ int main(int argc, char **argv) {
   const float step = 1.0f / 60.0f;
   double acc = 0.0;
   Uint32 start = SDL_GetTicks();
+  Uint32 cap_due = 0;   /* next frame's deadline, for the fps cap */
+  bool cap_synced = false;
   Uint64 t_last = SDL_GetPerformanceCounter();
   int frame = 0;
   float fps_acc = 0.0f;
@@ -459,9 +461,20 @@ int main(int argc, char **argv) {
     if (opt.frames > 0 && frame >= opt.frames) running = false;
 
     if (!opt.headless && cfg.fps_cap > 0) {
-      Uint32 elapsed = SDL_GetTicks() - start;
-      Uint32 want = (Uint32)((double)frame * (1000.0 / (double)cfg.fps_cap));
-      if (want > elapsed) SDL_Delay(want - elapsed);
+      /* Pace against a moving deadline, not frame * period: the cap can change
+       * mid-run on the Settings page, and the old formula then owed every frame
+       * already drawn the new, longer period - an ever-growing sleep that froze
+       * the game the moment the cap was lowered. Re-sync when behind so a cap
+       * change only paces the frames from now on. */
+      Uint32 per = (Uint32)(1000.0 / (double)cfg.fps_cap);
+      Uint32 tick = SDL_GetTicks();
+      if (!cap_synced || tick >= cap_due) {
+        cap_due = tick + per; /* first frame, behind, or cap just changed */
+      } else {
+        SDL_Delay(cap_due - tick);
+        cap_due = SDL_GetTicks() + per;
+      }
+      cap_synced = true;
     }
   }
 
