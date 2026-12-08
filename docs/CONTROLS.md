@@ -13,6 +13,7 @@ keyboard is for building and testing on a desktop.
 | Toggle sneak; or sink while flying | `Left Shift` | — | `B` |
 | Break block | `E` | Left click | `R1` |
 | Place block | `Q` | Right click | `L1` |
+| Copy aimed block | — | Middle click | `L2` |
 | Toggle creative flight | `F` | — | `X` |
 | Switch 1st / 3rd person | `C` | — | `Select` |
 | Previous / next block | `Z` `V` | Wheel | D-pad left / right |
