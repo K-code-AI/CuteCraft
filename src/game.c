@@ -986,7 +986,13 @@ static bool menu_frame(Game *g, const Intent *in) {
          to one per frame so dpad and stick together cannot skip a form. */
       int d = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
       if (d) {
-        g->model_sel = (g->model_sel + d + SPECIES_COUNT) % SPECIES_COUNT;
+        /* step through the playable forms only: the fish and the eagle are
+           animals you meet, not ones you become */
+        int n = g->model_sel;
+        do {
+          n = (n + d + SPECIES_COUNT) % SPECIES_COUNT;
+        } while (!species_playable((Species)n));
+        g->model_sel = n;
         sound_play(&g->snd, SFX_SELECT);
       }
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {

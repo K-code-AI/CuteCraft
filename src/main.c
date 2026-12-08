@@ -77,7 +77,8 @@ static void usage(const char *argv0) {
          "  --test-settings-page N Settings, inside group N (1 input .. 5 time)\n"
          "  --test-sides           NEW WORLD custom sizes at the 512 clamp\n"
          "  --test-loadw           open the LOAD WORLD page\n"
-         "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox)\n"
+         "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox, 4 boar,\n"
+         "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
          "  --verbose\n",
          argv0);
@@ -211,7 +212,13 @@ int main(int argc, char **argv) {
   }
   game.screen_w = glc.width;
   game.screen_h = glc.height;
-  if (opt.species >= 0 && opt.species < SPECIES_COUNT) game.player_species = (Species)opt.species;
+  if (opt.species >= 0 && opt.species < SPECIES_COUNT) {
+    if (species_playable((Species)opt.species))
+      game.player_species = (Species)opt.species;
+    else
+      fox_log("--species %s is not a playable form; keeping the default",
+              species_name((Species)opt.species));
+  }
 
   input_init();
 
@@ -237,7 +244,8 @@ int main(int argc, char **argv) {
         }
         game.screen_w = glc.width;
         game.screen_h = glc.height;
-        if (opt.species >= 0 && opt.species < SPECIES_COUNT)
+        if (opt.species >= 0 && opt.species < SPECIES_COUNT &&
+            species_playable((Species)opt.species))
           game.player_species = (Species)opt.species;
         SaveGame *sg = (SaveGame *)malloc(save_game_size());
         if (sg) {
