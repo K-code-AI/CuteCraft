@@ -19,6 +19,7 @@ keyboard is for building and testing on a desktop.
 | Previous / next block | `Z` `V` | Wheel | D-pad left / right |
 | Jump to a hotbar slot | `1`–`9`, `0` | — | — |
 | Open the inventory | `I` | — | `X` |
+| Flip the inventory tab | `[` `]` | — | `L2` / `R2` |
 | Menu, save and quit | `Esc` | — | `Start` |
 | Help overlay | `H` | — | Left stick click |
 | Grab or release the mouse | `Tab` | Left click grabs | — |
@@ -31,8 +32,9 @@ with it.
 The hotbar holds ten slots. Everything else lives in the inventory, opened with `I` (or
 whatever you bind INVENTORY to on the pad): category tabs across the top and the hotbar
 as one extra row, so the D-pad can assign a block to a slot or swap two slots without a
-mouse. On the pad, L1 and R1 step the selected hotbar slot and L2 and R2 flip through the
-category tabs; `A` assigns or swaps and `B` closes.
+mouse. On the pad, L1 and R1 step the selected hotbar slot; the category tabs turn on the
+L2 and R2 triggers alone (`[` and `]` on a keyboard) - the D-pad and stick move the
+cursor but can never change the tab. `A` assigns or swaps and `B` closes.
 
 Looking around is the right stick on the pad and the mouse on desktop, once the mouse is
 grabbed with `Tab` or a left click. D-pad left and right are the hotbar by default; set

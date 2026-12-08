@@ -1757,18 +1757,12 @@ static void inv_frame(Game *g, const Intent *in) {
     g->inv_row = fox_clampi(g->inv_row + d, 0, rows - 1);
     g->inv_col = fox_clampi(g->inv_col, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
   }
+  /* Left / right only ever walk a grid row. The category tabs belong to the
+   * L2 / R2 triggers alone ([ and ] on a keyboard), so the dpad or the stick
+   * can never change the tab by accident. */
   int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
-  if (h) {
-    if (g->inv_row == 0) {
-      /* the tab row owns left / right: pick the category, land in the grid */
-      g->inv_tab = fox_clampi(g->inv_tab + h, 0, CAT_COUNT);
-      g->inv_top = 0;
-      g->inv_row = fox_clampi(1, 0, rows - 1); /* first grid row, hotbar if empty */
-      g->inv_col = 0;
-      sound_play(&g->snd, SFX_MENU);
-    } else if (g->inv_row > 0) {
-      g->inv_col = fox_clampi(g->inv_col + h, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
-    }
+  if (h && g->inv_row > 0) {
+    g->inv_col = fox_clampi(g->inv_col + h, 0, inv_col_max(g, g->inv_row, n, grid_rows) - 1);
   }
   /* keep the grid cursor inside the visible window */
   if (g->inv_row >= 1 && g->inv_row < 1 + grid_rows) {
