@@ -227,5 +227,5 @@ Phases:
 10. [x] materials: sandstone, red sandstone, terracotta, concrete, marble, polished stone, mossy stone, mossy bricks, cracked stone bricks, snow, clay
 11. [x] shapes and architecture: stairs, half slabs, stone walls, fences, fence gates, pillars, columns (roof blocks skipped by owner)
 12. [x] lighting and decoration: torches, lanterns, hanging lanterns, candles, street lamps, carpets, paintings, bookshelves
-13. [ ] block picker: middle mouse / L2 copies the aimed block into the selected slot
-14. [ ] docs, README and `make check` green
+13. [x] block picker: middle mouse / L2 copies the aimed block into the selected slot
+14. [x] docs, README and `make check` green
