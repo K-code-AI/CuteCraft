@@ -126,6 +126,12 @@ arrives as number 2 and the one printed `X` as number 3. When CuteCraft opens a
 `play_joystick` raw it trades those two back, so in-game `X` and `Y` mean the buttons the
 shell marks - flight sits on the button printed `Y`, the inventory on the one printed `X`.
 
+The device build (`-DFOX_DEVICE`, set by `tools/build-device.sh`) compiles the keyboard
+out entirely. The R36S kernel mirrors some face buttons onto the keyboard as real key
+events, so a mirrored `x` keydown can quit the game the instant the pad's `X` opens the
+inventory. The on-screen keyboard is driven by pad actions, not key events, so it keeps
+working with the physical keyboard gone.
+
 ## Tuning when a preset is too slow
 
 Order matters: each step costs less than the previous one.

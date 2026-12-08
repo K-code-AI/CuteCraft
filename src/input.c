@@ -55,6 +55,21 @@ static const int k_raw_btn[15] = {
  * alone: there the database line is the authority. */
 static bool g_face_swap = false;
 
+/* The device build (FOX_DEVICE, passed by tools/build-device.sh) targets the R36S,
+ * which has no physical keyboard of its own. Its kernel mirrors some face buttons
+ * onto the keyboard as real key events, and those echoes once leaked past the pad
+ * dormancy gate below in frames where the polled pad state did not yet show the
+ * button - pressing X then fired both the pad action and the key bound to 'x',
+ * which quits the game. The only text input on the device is the on-screen
+ * keyboard, and that is driven by pad actions, not by keys, so there every
+ * keyboard path is compiled out and the pad is the only hand input. Desktop
+ * builds keep the keyboard exactly as it was. */
+#if defined(FOX_DEVICE)
+#define KEYBOARD_ON 0
+#else
+#define KEYBOARD_ON 1
+#endif
+
 static int load_controller_db(void) {
   char beside[512];
   int n = 0;
@@ -226,12 +241,17 @@ static void resolve_edges(Intent *in) {
 }
 
 static bool key_down(int key) {
+  (void)key;
+#if KEYBOARD_ON
   if (!key) return false;
   SDL_Scancode sc = SDL_GetScancodeFromKey((SDL_Keycode)key);
   if (sc == SDL_SCANCODE_UNKNOWN) return false;
   int n = 0;
   const Uint8 *st = SDL_GetKeyboardState(&n);
   return st && (int)sc >= 0 && (int)sc < n && st[sc] != 0;
+#else
+  return false;
+#endif
 }
 
 bool input_pump(Intent *in) {
@@ -253,7 +273,8 @@ bool input_pump(Intent *in) {
    * reaches us as a controller button and a key event at the same time. Key events
    * are therefore buffered instead of acted on here: once the pad state has been
    * sampled below, a key that arrived while any pad button is down is the same press
-   * seen twice and only the pad copy is kept. */
+   * seen twice and only the pad copy is kept. On the device build there is no
+   * keyboard at all (KEYBOARD_ON 0), so this buffering has nothing to do there. */
   SDL_Keycode keyev[8];
   int nkeyev = 0;
 
@@ -284,8 +305,10 @@ bool input_pump(Intent *in) {
         break;
       }
       case SDL_KEYDOWN:
+#if KEYBOARD_ON
         if (e.key.repeat) break; /* auto-repeat is the OS's, not sixty presses a second */
         if (nkeyev < (int)(sizeof(keyev) / sizeof(keyev[0]))) keyev[nkeyev++] = e.key.keysym.sym;
+#endif
         break;
       case SDL_MOUSEBUTTONDOWN:
         if (!g_capture && e.button.button == SDL_BUTTON_LEFT) input_set_mouse_capture(true);

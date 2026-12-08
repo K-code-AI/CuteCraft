@@ -1,7 +1,11 @@
 # Controls
 
 Every action exists on both input devices. The pad is what the R36S actually has; the
-keyboard is for building and testing on a desktop.
+keyboard is for building and testing on a desktop. The device build ignores the physical
+keyboard entirely: the R36S kernel mirrors some face buttons as key events, and a
+mirrored `x` would quit the game the moment the pad's X opened the inventory. The only
+keyboard on the R36S is the on-screen one, which is driven by pad actions and so is
+unaffected.
 
 ## Actions
 

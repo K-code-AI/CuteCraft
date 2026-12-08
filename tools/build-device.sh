@@ -41,7 +41,7 @@ echo "==> compiling ($CC)"
 for f in src/*.c; do
   o="$BUILD/obj/$(basename "$f" .c).o"
   # shellcheck disable=SC2086
-  "$CC" -std=c11 -D_GNU_SOURCE -Wall -Wextra -Wshadow -Wno-unused-parameter \
+  "$CC" -std=c11 -D_GNU_SOURCE -DFOX_DEVICE -Wall -Wextra -Wshadow -Wno-unused-parameter \
         -Wno-unused-function -Os -ffunction-sections -fdata-sections -Isrc \
         -include tools/glibc-floor.h \
         $(pkg-config --cflags sdl2 egl glesv2) -idirafter "$HOST_INC" -c "$f" -o "$o"
