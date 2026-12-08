@@ -320,14 +320,7 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
 static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
                        Block self) {
   const BlockInfo *bi = &k_blocks[self];
-  int rise = FACE_XP;
-  for (int f = FACE_XP; f <= FACE_ZM; ++f) {
-    Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
-    if (k_blocks[nb].opaque && nb != self) {
-      rise = f;
-      break;
-    }
-  }
+  int rise = world_stair_rise(w, wx, y, wz, self);
   float bx0 = 0, bx1 = 1, bz0 = 0, bz1 = 1; /* the raised half */
   float ex0 = 0, ex1 = 1, ez0 = 0, ez1 = 1; /* the open half of the top */
   if (rise == FACE_XP) {

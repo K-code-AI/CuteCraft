@@ -85,6 +85,22 @@ typedef enum {
   TL_CONC_BLACK,
   TL_CONC_LGRAY,
   TL_CONC_DGRAY,
+  /* the six wood types: side, end-grain and planks (oak keeps the originals) */
+  TL_BIRCH_SIDE,
+  TL_BIRCH_TOP,
+  TL_BIRCH_PLANK,
+  TL_SPRUCE_SIDE,
+  TL_SPRUCE_TOP,
+  TL_SPRUCE_PLANK,
+  TL_JUNGLE_SIDE,
+  TL_JUNGLE_TOP,
+  TL_JUNGLE_PLANK,
+  TL_ACACIA_SIDE,
+  TL_ACACIA_TOP,
+  TL_ACACIA_PLANK,
+  TL_DARK_SIDE,
+  TL_DARK_TOP,
+  TL_DARK_PLANK,
   TL_TILE_COUNT
 } AtlasTile;
 

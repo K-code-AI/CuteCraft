@@ -45,6 +45,34 @@ typedef enum {
   BLK_CONC_BLACK,
   BLK_CONC_LGRAY,
   BLK_CONC_DGRAY,
+  BLK_BIRCH_LOG,
+  BLK_BIRCH_PLANK,
+  BLK_BIRCH_SLAB,
+  BLK_BIRCH_STAIR,
+  BLK_BIRCH_FENCE,
+  BLK_SPRUCE_LOG,
+  BLK_SPRUCE_PLANK,
+  BLK_SPRUCE_SLAB,
+  BLK_SPRUCE_STAIR,
+  BLK_SPRUCE_FENCE,
+  BLK_JUNGLE_LOG,
+  BLK_JUNGLE_PLANK,
+  BLK_JUNGLE_SLAB,
+  BLK_JUNGLE_STAIR,
+  BLK_JUNGLE_FENCE,
+  BLK_ACACIA_LOG,
+  BLK_ACACIA_PLANK,
+  BLK_ACACIA_SLAB,
+  BLK_ACACIA_STAIR,
+  BLK_ACACIA_FENCE,
+  BLK_DARK_LOG,
+  BLK_DARK_PLANK,
+  BLK_DARK_SLAB,
+  BLK_DARK_STAIR,
+  BLK_DARK_FENCE,
+  BLK_OAK_SLAB,
+  BLK_OAK_STAIR,
+  BLK_OAK_FENCE,
   BLK_COUNT
 } Block;
 
@@ -140,6 +168,11 @@ static inline bool chunk_inb(const World *w, int cx, int cz) {
 Chunk *world_chunk(const World *w, int cx, int cz);
 
 Block world_get(const World *w, int x, int y, int z); /* AIR outside the box */
+
+/* The face a stair rises towards: the first opaque horizontal neighbour, or
+   +x when there is none. Shared by the mesher and player collision so a
+   stair's hitbox always matches its geometry. */
+int world_stair_rise(const World *w, int x, int y, int z, Block self);
 void world_set(World *w, int x, int y, int z, Block b);
 bool world_solid_at(const World *w, int x, int y, int z);
 bool world_opaque_at(const World *w, int x, int y, int z);

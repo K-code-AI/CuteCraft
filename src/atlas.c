@@ -112,49 +112,58 @@ static void paint_dirt(T t) {
   speckles(t, 12, 152, 112, 74, 2, 17);
 }
 
-static void paint_log_side(T t) {
+static void paint_log_side_c(T t, int r, int g, int b) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
       int stripe = (int)(fox_hashf(x / 4, 0, 0, 777u) * 30.0f) - 15;
       int n = jitter(x, y, t.tile, 6);
       int break_row = (y + (int)(fox_hashf(x / 4, 0, 0, 31u) * 9.0f)) % 13 == 0 ? -22 : 0;
-      tpx(t, x, y, 108 + stripe + n + break_row, 76 + stripe * 3 / 4 + n + break_row,
-          46 + stripe / 2 + n + break_row, 255);
+      tpx(t, x, y, r + stripe + n + break_row, g + stripe * 3 / 4 + n + break_row,
+          b + stripe / 2 + n + break_row, 255);
     }
-  speckles(t, 10, 78, 54, 32, 2, 23);
+  speckles(t, 10, r - 30, g - 22, b - 14, 2, 23);
 }
 
-static void paint_log_top(T t) {
+static void paint_log_side(T t) { paint_log_side_c(t, 108, 76, 46); }
+
+static void paint_log_top_c(T t, int rim[3], int core[3]) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
       float dx = (float)x - 15.5f, dy = (float)y - 15.5f;
       float d = sqrtf(dx * dx + dy * dy);
       int n = jitter(x, y, t.tile, 6);
       if (d > 14.5f) {
-        tpx(t, x, y, 100 + n, 70 + n, 42 + n, 255); /* bark rim */
+        tpx(t, x, y, rim[0] + n, rim[1] + n, rim[2] + n, 255); /* bark rim */
       } else {
         int ring = ((int)(d + fox_hashf(x, y, 0, 5u) * 0.9f) % 3 == 0) ? -20 : 0;
-        tpx(t, x, y, 178 + n + ring, 140 + n + ring, 94 + n + ring, 255);
+        tpx(t, x, y, core[0] + n + ring, core[1] + n + ring, core[2] + n + ring, 255);
       }
     }
 }
 
-static void paint_plank(T t) {
+static void paint_log_top(T t) {
+  int rim[3] = {100, 70, 42}, core[3] = {178, 140, 94};
+  paint_log_top_c(t, rim, core);
+}
+
+static void paint_plank_c(T t, int r, int g, int b) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
       int board = y / 8;
       int seam = (y % 8 == 0) ? -46 : 0;
       int grain = (((x + board * 5) * 3 + y) % 17 == 0) ? -12 : 0;
       int n = jitter(x, y, t.tile, 7);
-      tpx(t, x, y, 176 + n + seam + grain, 134 + n + seam + grain, 86 + n + seam * 3 / 4 + grain, 255);
+      tpx(t, x, y, r + n + seam + grain, g + n + seam + grain, b + n + seam * 3 / 4 + grain, 255);
     }
   /* a knot on the second board */
   for (int y = 9; y < 15; ++y)
     for (int x = 20; x < 26; ++x) {
       float dx = (float)x - 23.0f, dy = (float)y - 12.0f;
-      if (dx * dx + dy * dy < 6.0f) tpx(t, x, y, 138, 100, 62, 255);
+      if (dx * dx + dy * dy < 6.0f) tpx(t, x, y, r - 38, g - 34, b - 24, 255);
     }
 }
+
+static void paint_plank(T t) { paint_plank_c(t, 176, 134, 86); }
 
 static void paint_leaves(T t) {
   /* clusters of green blobs with transparent gaps between them */
@@ -332,6 +341,29 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_LOG_SIDE; paint_log_side(t);
   t.tile = TL_LOG_TOP; paint_log_top(t);
   t.tile = TL_PLANK; paint_plank(t);
+  {
+    int rim[3], core[3];
+    t.tile = TL_BIRCH_SIDE; paint_log_side_c(t, 216, 212, 200);
+    rim[0] = 196; rim[1] = 192; rim[2] = 182; core[0] = 206; core[1] = 186; core[2] = 148;
+    t.tile = TL_BIRCH_TOP; paint_log_top_c(t, rim, core);
+    t.tile = TL_BIRCH_PLANK; paint_plank_c(t, 218, 202, 162);
+    t.tile = TL_SPRUCE_SIDE; paint_log_side_c(t, 70, 48, 30);
+    rim[0] = 64; rim[1] = 44; rim[2] = 26; core[0] = 128; core[1] = 96; core[2] = 58;
+    t.tile = TL_SPRUCE_TOP; paint_log_top_c(t, rim, core);
+    t.tile = TL_SPRUCE_PLANK; paint_plank_c(t, 138, 102, 62);
+    t.tile = TL_JUNGLE_SIDE; paint_log_side_c(t, 118, 82, 50);
+    rim[0] = 110; rim[1] = 76; rim[2] = 44; core[0] = 168; core[1] = 124; core[2] = 80;
+    t.tile = TL_JUNGLE_TOP; paint_log_top_c(t, rim, core);
+    t.tile = TL_JUNGLE_PLANK; paint_plank_c(t, 162, 118, 78);
+    t.tile = TL_ACACIA_SIDE; paint_log_side_c(t, 146, 138, 126);
+    rim[0] = 138; rim[1] = 130; rim[2] = 118; core[0] = 178; core[1] = 140; core[2] = 96;
+    t.tile = TL_ACACIA_TOP; paint_log_top_c(t, rim, core);
+    t.tile = TL_ACACIA_PLANK; paint_plank_c(t, 198, 118, 58);
+    t.tile = TL_DARK_SIDE; paint_log_side_c(t, 56, 40, 26);
+    rim[0] = 50; rim[1] = 36; rim[2] = 22; core[0] = 100; core[1] = 70; core[2] = 42;
+    t.tile = TL_DARK_TOP; paint_log_top_c(t, rim, core);
+    t.tile = TL_DARK_PLANK; paint_plank_c(t, 92, 64, 38);
+  }
   t.tile = TL_LEAVES; paint_leaves(t);
   t.tile = TL_STONE; paint_stone(t);
   t.tile = TL_COBBLE; paint_cobble(t);

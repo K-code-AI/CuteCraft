@@ -24,6 +24,20 @@ static bool box_blocked(const World *w, vec3 p) {
         /* a slab only fills the bottom half of its cell: feet above the
          * top surface walk straight over it */
         if (bi->shape == SHAPE_SLAB && p.y >= (float)y + 0.5f) continue;
+        if (bi->shape == SHAPE_STAIR) {
+          /* bottom half is a full cell; the raised half is one side of it */
+          if (p.y >= (float)y + 0.5f) {
+            int rise = world_stair_rise(w, x, y, z, world_get(w, x, y, z));
+            float rx0 = rise == FACE_XM ? (float)x : (float)x + 0.5f;
+            float rx1 = rise == FACE_XP ? (float)x + 1.0f : (float)x + 0.5f;
+            float rz0 = rise == FACE_ZM ? (float)z : (float)z + 0.5f;
+            float rz1 = rise == FACE_ZP ? (float)z + 1.0f : (float)z + 0.5f;
+            if (p.x + P_HALF_W <= rx0 || p.x - P_HALF_W >= rx1 || p.z + P_HALF_W <= rz0 ||
+                p.z - P_HALF_W >= rz1)
+              continue;
+          }
+          return true;
+        }
         return true;
       }
   return false;

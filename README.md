@@ -59,10 +59,11 @@ most one chunk per frame.
 
 ## Blocks
 
-Nine natural blocks — grass, dirt, log, plank, leaves, stone, cobble, slate, sand — plus
-water, and **all twelve colours of the artist's wheel**: red, yellow and blue, then orange,
-green and violet, then the six tertiaries between them. The hotbar carries the whole set in
-wheel order.
+The block library feeds a searchable, tabbed inventory that fills the 10-slot hotbar: nine
+natural blocks, **all twelve colours of the artist's wheel**, white, black and two greys
+with concrete versions, and six wood types — oak, birch, spruce, jungle, acacia, dark oak —
+each as log, plank, slab, stair and fence. Placing a block into water replaces the water,
+which is how you drain a pond.
 
 ## Animals
 

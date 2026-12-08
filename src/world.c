@@ -27,10 +27,10 @@ const BlockInfo k_blocks[BLK_COUNT] = {
                    {TL_GRASS_SIDE, TL_GRASS_SIDE, TL_GRASS_TOP, TL_DIRT, TL_GRASS_SIDE, TL_GRASS_SIDE},
                    1, 1, 0, 0},
     [BLK_DIRT] = {"DIRT", ALL6(TL_DIRT), 1, 1, 0, 0},
-    [BLK_LOG] = {"LOG",
+    [BLK_LOG] = {"OAK LOG",
                  {TL_LOG_SIDE, TL_LOG_SIDE, TL_LOG_TOP, TL_LOG_TOP, TL_LOG_SIDE, TL_LOG_SIDE},
                  1, 1, 0, 0},
-    [BLK_PLANK] = {"PLANK", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD},
+    [BLK_PLANK] = {"OAK PLANK", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD},
     [BLK_LEAVES] = {"LEAVES", ALL6(TL_LEAVES), 1, 0, 1, 0},
     [BLK_STONE] = {"STONE", ALL6(TL_STONE), 1, 1, 0, 0, CAT_STONE},
     [BLK_COBBLE] = {"COBBLE", ALL6(TL_COBBLE), 1, 1, 0, 0, CAT_STONE},
@@ -45,7 +45,70 @@ const BlockInfo k_blocks[BLK_COUNT] = {
     [BLK_CONC_BLACK] = {"BLACK CONCRETE", ALL6(TL_CONC_BLACK), 1, 1, 0, 0, CAT_STONE},
     [BLK_CONC_LGRAY] = {"LIGHT GRAY CONCRETE", ALL6(TL_CONC_LGRAY), 1, 1, 0, 0, CAT_STONE},
     [BLK_CONC_DGRAY] = {"DARK GRAY CONCRETE", ALL6(TL_CONC_DGRAY), 1, 1, 0, 0, CAT_STONE},
+    [BLK_OAK_SLAB] = {"OAK SLAB", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_SLAB},
+    [BLK_OAK_STAIR] = {"OAK STAIR", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR},
+    [BLK_OAK_FENCE] = {"OAK FENCE", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_FENCE},
+    [BLK_BIRCH_LOG] = {
+        "BIRCH LOG",
+        {TL_BIRCH_SIDE, TL_BIRCH_SIDE, TL_BIRCH_TOP, TL_BIRCH_TOP, TL_BIRCH_SIDE, TL_BIRCH_SIDE},
+        1, 1, 0, 0, CAT_WOOD},
+    [BLK_BIRCH_PLANK] = {"BIRCH PLANK", ALL6(TL_BIRCH_PLANK), 1, 1, 0, 0, CAT_WOOD},
+    [BLK_BIRCH_SLAB] = {"BIRCH SLAB", ALL6(TL_BIRCH_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_SLAB},
+    [BLK_BIRCH_STAIR] = {"BIRCH STAIR", ALL6(TL_BIRCH_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR},
+    [BLK_BIRCH_FENCE] = {"BIRCH FENCE", ALL6(TL_BIRCH_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_FENCE},
+    [BLK_SPRUCE_LOG] = {
+        "SPRUCE LOG",
+        {TL_SPRUCE_SIDE, TL_SPRUCE_SIDE, TL_SPRUCE_TOP, TL_SPRUCE_TOP, TL_SPRUCE_SIDE,
+         TL_SPRUCE_SIDE},
+        1, 1, 0, 0, CAT_WOOD},
+    [BLK_SPRUCE_PLANK] = {"SPRUCE PLANK", ALL6(TL_SPRUCE_PLANK), 1, 1, 0, 0, CAT_WOOD},
+    [BLK_SPRUCE_SLAB] = {"SPRUCE SLAB", ALL6(TL_SPRUCE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_SLAB},
+    [BLK_SPRUCE_STAIR] = {"SPRUCE STAIR", ALL6(TL_SPRUCE_PLANK), 1, 1, 0, 0, CAT_WOOD,
+                          SHAPE_STAIR},
+    [BLK_SPRUCE_FENCE] = {"SPRUCE FENCE", ALL6(TL_SPRUCE_PLANK), 1, 1, 0, 0, CAT_WOOD,
+                          SHAPE_FENCE},
+    [BLK_JUNGLE_LOG] = {
+        "JUNGLE LOG",
+        {TL_JUNGLE_SIDE, TL_JUNGLE_SIDE, TL_JUNGLE_TOP, TL_JUNGLE_TOP, TL_JUNGLE_SIDE,
+         TL_JUNGLE_SIDE},
+        1, 1, 0, 0, CAT_WOOD},
+    [BLK_JUNGLE_PLANK] = {"JUNGLE PLANK", ALL6(TL_JUNGLE_PLANK), 1, 1, 0, 0, CAT_WOOD},
+    [BLK_JUNGLE_SLAB] = {"JUNGLE SLAB", ALL6(TL_JUNGLE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_SLAB},
+    [BLK_JUNGLE_STAIR] = {"JUNGLE STAIR", ALL6(TL_JUNGLE_PLANK), 1, 1, 0, 0, CAT_WOOD,
+                          SHAPE_STAIR},
+    [BLK_JUNGLE_FENCE] = {"JUNGLE FENCE", ALL6(TL_JUNGLE_PLANK), 1, 1, 0, 0, CAT_WOOD,
+                          SHAPE_FENCE},
+    [BLK_ACACIA_LOG] = {
+        "ACACIA LOG",
+        {TL_ACACIA_SIDE, TL_ACACIA_SIDE, TL_ACACIA_TOP, TL_ACACIA_TOP, TL_ACACIA_SIDE,
+         TL_ACACIA_SIDE},
+        1, 1, 0, 0, CAT_WOOD},
+    [BLK_ACACIA_PLANK] = {"ACACIA PLANK", ALL6(TL_ACACIA_PLANK), 1, 1, 0, 0, CAT_WOOD},
+    [BLK_ACACIA_SLAB] = {"ACACIA SLAB", ALL6(TL_ACACIA_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_SLAB},
+    [BLK_ACACIA_STAIR] = {"ACACIA STAIR", ALL6(TL_ACACIA_PLANK), 1, 1, 0, 0, CAT_WOOD,
+                          SHAPE_STAIR},
+    [BLK_ACACIA_FENCE] = {"ACACIA FENCE", ALL6(TL_ACACIA_PLANK), 1, 1, 0, 0, CAT_WOOD,
+                          SHAPE_FENCE},
+    [BLK_DARK_LOG] = {
+        "DARK OAK LOG",
+        {TL_DARK_SIDE, TL_DARK_SIDE, TL_DARK_TOP, TL_DARK_TOP, TL_DARK_SIDE, TL_DARK_SIDE},
+        1, 1, 0, 0, CAT_WOOD},
+    [BLK_DARK_PLANK] = {"DARK OAK PLANK", ALL6(TL_DARK_PLANK), 1, 1, 0, 0, CAT_WOOD},
+    [BLK_DARK_SLAB] = {"DARK OAK SLAB", ALL6(TL_DARK_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_SLAB},
+    [BLK_DARK_STAIR] = {"DARK OAK STAIR", ALL6(TL_DARK_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR},
+    [BLK_DARK_FENCE] = {"DARK OAK FENCE", ALL6(TL_DARK_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_FENCE},
 };
+
+/* See world.h: one table, two consumers (mesher and collision). */
+int world_stair_rise(const World *w, int x, int y, int z, Block self) {
+  static const int h[4][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
+  static const int hf[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
+  for (int i = 0; i < 4; ++i) {
+    Block nb = world_get(w, x + h[i][0], y + h[i][1], z + h[i][2]);
+    if (k_blocks[nb].opaque && nb != self) return hf[i];
+  }
+  return FACE_XP;
+}
 
 /* ------------------------------------------------------------------ storage */
 
