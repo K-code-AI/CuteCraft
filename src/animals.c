@@ -37,10 +37,18 @@ typedef struct {
 } AnimalKind;
 
 static const AnimalKind k_kind[SPECIES_COUNT] = {
-    {/* rabbit  */ 2.3f, 5.2f, 3.1f, 0.00f, 0.88f, 1.06f},
-    {/* chicken */ 1.5f, 4.0f, 3.6f, 0.55f, 0.90f, 1.04f},
-    {/* deer    */ 2.1f, 5.6f, 1.7f, 0.85f, 0.94f, 1.10f},
-    {/* fox     */ 2.9f, 6.0f, 2.6f, 0.35f, 0.92f, 1.06f},
+    {/* rabbit   */ 2.3f, 5.2f, 3.1f, 0.00f, 0.88f, 1.06f},
+    {/* chicken  */ 1.5f, 4.0f, 3.6f, 0.55f, 0.90f, 1.04f},
+    {/* deer     */ 2.1f, 5.6f, 1.7f, 0.85f, 0.94f, 1.10f},
+    {/* fox      */ 2.9f, 6.0f, 2.6f, 0.35f, 0.92f, 1.06f},
+    {/* boar     */ 1.8f, 4.6f, 2.2f, 0.50f, 0.95f, 1.15f},
+    {/* wolf     */ 2.6f, 6.2f, 2.4f, 0.20f, 0.95f, 1.10f},
+    {/* duck     */ 1.4f, 3.6f, 3.4f, 0.40f, 0.90f, 1.05f},
+    {/* eagle    */ 1.6f, 3.0f, 2.8f, 0.30f, 1.00f, 1.20f},
+    {/* fish     */ 1.2f, 3.4f, 4.0f, 0.00f, 0.70f, 1.00f},
+    {/* turtle   */ 0.7f, 1.6f, 2.4f, 0.30f, 0.90f, 1.10f},
+    {/* panda    */ 1.5f, 3.8f, 2.0f, 0.90f, 0.95f, 1.15f},
+    {/* axolotl  */ 0.8f, 2.2f, 3.0f, 0.00f, 0.70f, 0.95f},
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -68,6 +76,11 @@ static float kind_height(Species s) {
   switch (s) {
     case SPECIES_DEER: return 1.05f;
     case SPECIES_FOX: return 0.72f;
+    case SPECIES_BOAR: return 0.68f;
+    case SPECIES_WOLF: return 0.78f;
+    case SPECIES_PANDA: return 0.75f;
+    case SPECIES_DUCK: return 0.55f;
+    case SPECIES_EAGLE: return 0.62f;
     default: return 0.52f;
   }
 }
@@ -76,6 +89,9 @@ static float kind_hw(Species s) {
   switch (s) {
     case SPECIES_DEER: return 0.24f;
     case SPECIES_FOX: return 0.20f;
+    case SPECIES_BOAR: return 0.20f;
+    case SPECIES_WOLF: return 0.20f;
+    case SPECIES_PANDA: return 0.22f;
     default: return 0.16f;
   }
 }
@@ -111,11 +127,12 @@ static bool ground_is_grassy(Block b) {
 
 /* Draw order inside the batch follows the atlas rows, so a mixed herd costs
  * fewer texture switches than one animal per species. */
-static const Species k_species_bag[12] = {
+static const Species k_species_bag[16] = {
     SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT,
     SPECIES_CHICKEN, SPECIES_CHICKEN, SPECIES_CHICKEN,
     SPECIES_FOX, SPECIES_FOX,
     SPECIES_DEER, SPECIES_RABBIT,
+    SPECIES_BOAR, SPECIES_BOAR, SPECIES_WOLF, SPECIES_PANDA,
 };
 #define A_BAG_SIZE ((int)(sizeof(k_species_bag) / sizeof(k_species_bag[0])))
 
