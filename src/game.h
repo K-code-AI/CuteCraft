@@ -51,6 +51,9 @@ typedef struct {
   Menu menu;
   NewWorldUI nw;
   bool help_open; /* overlay on top of pause or play */
+  bool confirm_exit;   /* pause menu asks: back to the title, or out of the game */
+  int confirm_sel;
+  float autosave_t;    /* seconds of play since the last autosave */
 
   float time_of_day; /* 0..1 */
   double elapsed;
@@ -83,5 +86,7 @@ void game_draw(Game *g);
  * Only --test-fx uses it: it exists so the debris can be screenshotted headless
  * instead of adding a second, pretend implementation of a block break. */
 void game_script_break(Game *g);
+/* Open the pause menu's exit question; only --test-quit uses it. */
+void game_script_quit_confirm(Game *g);
 
 #endif /* FOX_GAME_H */

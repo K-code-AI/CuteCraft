@@ -143,6 +143,7 @@ static void continue_game(Game *g) {
 static void do_save(Game *g) {
   char msg[96];
   save_write(g, msg, sizeof(msg));
+  g->autosave_t = 0.0f;
   say(g, "%s", msg);
 }
 
@@ -381,6 +382,8 @@ void game_show_title(Game *g) {
 
 bool game_enter_world(Game *g) {
   g->state = FOX_LOAD;
+  g->autosave_t = 0.0f;
+  g->confirm_exit = false;
   double t2 = fox_now();
   int guard = 0;
   while (stream_update(g, 6, 6, LOAD_RADIUS) && guard < 20000) {
@@ -448,7 +451,11 @@ static void pause_activate(Game *g) {
     case 0: g->state = FOX_PLAY; break;
     case 1: do_save(g); break;
     case 2: g->help_open = true; break;
-    default: g->want_quit = true; break;
+    default:
+      /* QUIT asks where to go: the title screen or straight out of the game. */
+      g->confirm_exit = true;
+      g->confirm_sel = 0;
+      break;
   }
 }
 
@@ -486,6 +493,24 @@ static bool menu_frame(Game *g, const Intent *in) {
       return true;
 
     case FOX_PAUSE:
+      if (g->confirm_exit) {
+        if (in->nav_up) g->confirm_sel = 0;
+        if (in->nav_down) g->confirm_sel = 1;
+        if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+          sound_play(&g->snd, SFX_SELECT);
+          char msg[96];
+          save_write(g, msg, sizeof(msg)); /* leaving the world always saves */
+          g->confirm_exit = false;
+          if (g->confirm_sel == 0) {
+            build_title_menu(g);
+            g->state = FOX_TITLE;
+          } else {
+            g->want_quit = true;
+          }
+        }
+        if (in->press[ACT_SNEAK]) g->confirm_exit = false; /* B backs out */
+        return true;
+      }
       if (in->nav_up) menu_step(g, -1);
       if (in->nav_down) menu_step(g, +1);
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
@@ -519,10 +544,27 @@ void game_frame(Game *g, const Intent *in, float dt) {
     g->state = FOX_PAUSE;
     return;
   }
-  if (in->press[ACT_QUIT]) g->want_quit = true;
+  if (in->press[ACT_QUIT]) {
+    /* the quit key takes the same road as the pause menu's QUIT: save and ask */
+    build_pause_menu(g);
+    g->confirm_exit = true;
+    g->confirm_sel = 0;
+    g->state = FOX_PAUSE;
+    return;
+  }
   if (in->press[ACT_HELP]) {
     g->help_open = true;
     return;
+  }
+
+  /* periodic autosave while playing (cfg autosave, 0 disables) */
+  if (cfg.autosave_sec > 0) {
+    g->autosave_t += dt;
+    if (g->autosave_t >= (float)cfg.autosave_sec) {
+      g->autosave_t = 0.0f;
+      char msg[96];
+      if (save_write(g, msg, sizeof(msg))) say(g, "AUTOSAVED");
+    }
   }
 
   if (in->press[ACT_VIEW]) sound_play(&g->snd, SFX_VIEW);
@@ -603,6 +645,15 @@ void game_script_break(Game *g) {
   interact(g, &tap);
   fox_log("fx: broke %s at %d %d %d, %d chips", k_blocks[p->target].name ? k_blocks[p->target].name : "?",
           bx, by, bz, g->fx.live);
+}
+
+/* Open the pause menu's exit question, like the QUIT row does. Only
+ * --test-quit uses it, so the confirm dialog can be screenshotted headless. */
+void game_script_quit_confirm(Game *g) {
+  build_pause_menu(g);
+  g->confirm_exit = true;
+  g->confirm_sel = 0;
+  g->state = FOX_PAUSE;
 }
 
 /* -------------------------------------------------------------------- draw */
@@ -715,6 +766,23 @@ static void draw_help(Game *g) {
 static void draw_pause(Game *g) {
   Hud *h = &g->hud;
   hud_rect(h, 0, 0, g->screen_w, g->screen_h, 0.0f, 0.0f, 0.0f, 0.6f);
+  if (g->confirm_exit) {
+    hud_text_centered(h, "LEAVE THE WORLD?", g->screen_h / 4, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+    static const char *opts[2] = {"RETURN TO MENU", "CLOSE GAME"};
+    int y = g->screen_h / 2 - 4;
+    for (int i = 0; i < 2; ++i) {
+      bool sel = (g->confirm_sel == i);
+      float lum = sel ? 1.0f : 0.45f;
+      if (sel) {
+        int w = hud_text_width(opts[i], 2) + 24;
+        hud_rect(h, (g->screen_w - w) / 2, y + i * 20 - 3, w, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+      }
+      hud_text_centered(h, opts[i], y + i * 20, 2, lum, lum, lum, 1.0f);
+    }
+    hud_text_centered(h, "PROGRESS IS SAVED   A CONFIRM   B BACK", g->screen_h - 44, 1, 0.62f,
+                      0.66f, 0.7f, 1.0f);
+    return;
+  }
   hud_text_centered(h, "PAUSED", g->screen_h / 4, 3, 0.98f, 0.62f, 0.20f, 1.0f);
   draw_menu(g, g->screen_h / 2 + 6);
   hud_text_centered(h, "UP DOWN SELECT   A CONFIRM   B RESUME", g->screen_h - 44, 1, 0.62f, 0.66f,

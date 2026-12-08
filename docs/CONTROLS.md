@@ -60,8 +60,9 @@ devices — no mouse needed:
 
 The title offers NEW WORLD (pick a size and seed) and CONTINUE, which is dimmed until a
 save exists. In the world, `Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP
-and QUIT; quitting from there also saves. The game auto-saves on a clean quit either
-way.
+and QUIT. QUIT asks whether to return to the title screen or close the game - both save
+first, and closing the window saves too. The world also autosaves every 90 seconds of
+play (`autosave` in `cutecraft.cfg`, in seconds, `0` disables).
 
 ## Rebinding
 

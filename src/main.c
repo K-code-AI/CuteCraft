@@ -30,6 +30,7 @@ typedef struct {
   bool cont;         /* jump straight into the saved game */
   bool test_save;    /* scripted save/load check, no input needed */
   bool test_fx;      /* scripted block break, to see the chips */
+  bool test_quit;    /* open the exit confirm so headless shots can see it */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
   bool cam_set;
@@ -127,6 +128,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--continue")) o->cont = true;
     else if (!strcmp(a, "--test-save")) o->test_save = true;
     else if (!strcmp(a, "--test-fx")) o->test_fx = true;
+    else if (!strcmp(a, "--test-quit")) o->test_quit = true;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
   }
@@ -296,7 +298,15 @@ int main(int argc, char **argv) {
     memset(&in, 0, sizeof(in));
     in.hotbar_pick = -1;
     if (!input_pump(&in)) running = false;
-    if (in.quit) running = false;
+    if (in.quit) {
+      /* closing the window is an exit: save the world first, like the pause
+       * menu's QUIT does */
+      if (game.state == FOX_PLAY || game.state == FOX_PAUSE) {
+        char m[96];
+        save_write(&game, m, sizeof(m));
+      }
+      running = false;
+    }
 
     acc += dt;
     int steps = 0;
@@ -381,6 +391,7 @@ int main(int argc, char **argv) {
      * a headless shot catches the chips mid-flight. It drives the same path a
      * controller button takes, from here instead of the pad. */
     if (opt.test_fx && game.state == FOX_PLAY && (frame % 10) == 0) game_script_break(&game);
+    if (opt.test_quit && frame == 10 && game.state == FOX_PLAY) game_script_quit_confirm(&game);
 
     if (game.want_quit) running = false;
 

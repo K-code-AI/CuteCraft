@@ -24,11 +24,14 @@ straight into the saved world, `--fullscreen`, `--headless --frames N --screensh
 out.ppm`, `--make-config` to write a starting `cutecraft.cfg`, `--help` for the rest.
 
 For checking effects without a pad: `--test-fx` pulls the block out from under the player
-every few frames, so a headless shot catches the chips mid-flight.
+every few frames, so a headless shot catches the chips mid-flight, and `--test-quit` opens
+the exit question so the confirm dialog can be screenshotted.
 
 Without `--world` the game opens on a title screen: NEW WORLD picks a size and seed,
 CONTINUE loads the save from the data directory (`cutecraft-save.txt`, a plain text file
-listing only the blocks you changed). Quitting from the pause menu saves automatically.
+listing only the blocks you changed). QUITting from the pause menu saves first, then asks
+whether to return to the title or close the game; the world also autosaves every
+`autosave` seconds of play (default 90, `0` disables).
 
 ## Worlds
 
