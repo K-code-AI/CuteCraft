@@ -83,8 +83,8 @@ int main(void) {
   /* --- who bolts --- */
   herd_init(&h, w);
   fill(&h, w, &p, ANIMAL_LIMIT_DEFAULT);
-  int cases[6][2] = {{FLEE_ALWAYS, 0}, {FLEE_ALWAYS, 1}, {FLEE_WHEN_STANDING, 0},
-                     {FLEE_WHEN_STANDING, 1}, {FLEE_NEVER, 0},   {FLEE_NEVER, 1}};
+  int cases[6][2] = {{FLEE_ALWAYS, 0}, {FLEE_ALWAYS, 1}, {FLEE_WHEN_RUNNING, 0},
+                     {FLEE_WHEN_RUNNING, 1}, {FLEE_NEVER, 0},   {FLEE_NEVER, 1}};
   const char *want[6] = {"bolts", "bolts", "bolts", "stays", "stays", "stays"};
   printf("policy / player            expected  got\n");
   for (int i = 0; i < 6; ++i) {

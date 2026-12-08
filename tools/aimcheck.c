@@ -40,7 +40,7 @@ static int brute_hit(const World *w, vec3 o, vec3 d, float max_dist, int out[3],
 static void check_ray(const World *w, const char *what, vec3 o, vec3 d, float reach) {
   vec3 hit, n;
   int bx, by, bz, nx, ny, nz;
-  Block b = world_raycast_target(w, o, d, reach, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz);
+  Block b = world_raycast_target(w, o, d, reach, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz, false);
 
   int eb[3] = {0, 0, 0};
   float et = 0.0f;
@@ -99,7 +99,7 @@ int main(int argc, char **argv) {
     vec3 hit, n;
     int bx, by, bz, nx, ny, nz;
     Block b = world_raycast_target(w, eye, v3(0, -1, 0), 6.0f, &hit, &n, &bx, &by, &bz, &nx, &ny,
-                                   &nz);
+                                   &nz, false);
     if (b == BLK_AIR) {
       printf("FAIL straight down from %d: nothing found\n", h);
       ++failures;
