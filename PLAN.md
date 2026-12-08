@@ -84,7 +84,7 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 
 ## 4b. Confirmed extras (all in v1)
 
-- **Save / load.** Delta format: only voxels the player changed, plus player state, hotbar, seed, time of day, and world preset. Atomic write (temp file + rename) to the port's save directory. Save from the pause menu and on quit.
+- **Save / load.** Delta format written as a checksummed binary file (CCSV): only the voxels the player changed, plus player state, hotbar, seed, time of day, and world preset. A CRC32 over the whole file catches truncation and bit rot, and the atomic write (temp file + rename) means an interrupted save can never destroy the previous one. Save from the pause menu and on quit.
 - **Day / night cycle.** A slow sun curve (default ~6 min full cycle) driving light level, sky gradient, fog colour, and a sun/moon billboard. Two uniforms and two extra quads — no extra passes.
 - **Water.** Pond and sand shoreline in worldgen, translucent surface pass with depth writes off, gentle uv drift for a current look. Non-solid: you sink slowly and can jump out near the surface; no drowning damage.
 - **Sound.** Done. No files and no decoder: one recipe per effect (square oscillator, filtered noise, or both) mixed live into 256-sample blocks from a pool of six voices and handed to `SDL_QueueAudio`. Effects are break, place, footfall, jump, landing, view toggle, menu move, menu select and flight toggle; the older effect of a kind is dropped so a fast dig cannot buzz. Silently inert when the device has no output — verified here by rendering each effect offline and checking its peak and RMS.
@@ -93,20 +93,22 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 
 ## 5. World
 
-- Fixed size, not infinite — but **all three sizes are selectable at world creation** (title screen or `--world small|medium|large`), chosen once per save and stored in the save header:
+- Every world is a fixed 80 blocks tall; the footprint is **chosen at world creation** (title screen or `--world`) and stored in the save header. Small, medium and large are held whole in memory; custom dials any footprint the device can hold; experimental streams a 10000 × 10000 plane as far as the player walks and never holds it all:
 
 | Preset | Dimensions | Chunks | Raw storage | View radius |
 |---|---|---|---|---|
-| Small | 96 × 96 × 48 | 36 | 0.44 MB | 72 m |
-| Medium (default) | 128 × 128 × 64 | 64 | 1 MB | 96 m |
-| Large | 192 × 192 × 64 | 144 | 2.3 MB | 80 m |
+| Small | 96 × 96 × 80 | 36 | 0.7 MB | 72 m |
+| Medium (default) | 128 × 128 × 80 | 64 | 1.3 MB | 96 m |
+| Large | 192 × 192 × 80 | 144 | 2.9 MB | 80 m |
+| Custom | your own | varies | varies | 96 m |
+| Experimental | 10000 × 10000 × 80 | streamed | streamed | 96 m |
 
   Everything (chunk grid, mesh extents, water level, spawn search) is derived from runtime dimensions, never hard-coded.
 
 - Chosen default for the device: Medium, because it is the balance point between build area and mesh memory.
 - Chunk = mesh = draw call. Mesh data: 12 bytes/vertex (`3×i16` chunk-local position, `2×i16` atlas UV, packed `u8` AO + face shade), `u16` indices.
 - Culling: per-chunk sphere-vs-frustum, plus distance cull at the view radius, plus per-face back-face culling. Fog covers the pop.
-- Worldgen (seeded, ~40 ms at boot): smooth value-noise hills, grass top, 3 dirt, then stone, slate pockets, cobble/stone boulder clusters on slopes, scattered trees (log trunk + leaf canopy), a pond with sand edge if water is in scope.
+- Worldgen (seeded): smooth value-noise hills cut into biomes — ocean, beach, desert, savanna, plains, forest, jungle, taiga and rocky highlands — by temperature and humidity fields. Each biome picks its own surface (sand, snow, stone or grass), subsurface, trees and signature flora (cactus in the desert, bamboo in the jungle, spruce under snow), plus its own animal bag.
 - Walls at world border are solid to bedrock so you cannot fall out; falling out of the world is impossible by design.
 
 ## 6. Player forms
@@ -172,7 +174,7 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 ## 12. Decisions taken
 
 1. **Deployment:** cross-compiled `aarch64` binary plus an EmuELEC port package — launcher script, save directory, install notes. The device is not attached to this machine, so on-device frame rate is the one number only you can confirm.
-2. **World size:** all three presets exist and are chosen at world creation (see §5), recorded in the save header.
+2. **World size:** small, medium, large, custom and experimental presets all exist and are chosen at world creation (see §5), recorded in the save header; the experimental preset streams and is never held whole.
 3. **Extras:** save/load, day/night, water with pond and beaches, synthesized sound effects, and break particles — all in v1 (§4b).
 4. **Visual default:** native 640×480 with baked per-vertex ambient occlusion and exponential fog; half-res upscale stays available as a one-flag fallback.
 

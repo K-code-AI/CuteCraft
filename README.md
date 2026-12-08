@@ -2,8 +2,9 @@
 
 A small creative block-building game for the R36S handheld (RK3326, Mali-G31, 1 GB RAM,
 OpenGL ES 2.0). Dig and place blocks, fly, walk around as a rabbit, a wolf or a panda,
-and watch the animals graze on the hills. No infinite terrain and no multiplayer — a
-world you can actually finish exploring on a device with a D-pad.
+and watch the animals graze across deserts, taigas and jungles. No multiplayer, and the
+default worlds are small enough to finish on a device with a D-pad — though an
+experimental preset streams a 10000-wide world as far as you walk.
 
 Everything is procedural: the block textures, the font, the animals and the
 terrain all come from C code, so the install has **zero asset files**.
@@ -19,7 +20,7 @@ make -j8                 # -> build/cutecraft
 make check               # headless 3-frame smoke test on the CPU rasteriser
 ```
 
-Useful switches: `--world small|medium|large`, `--seed 1234`, `--continue` to jump
+Useful switches: `--world small|medium|large|experimental`, `--seed 1234`, `--continue` to jump
 straight into the saved world, `--fullscreen`, `--headless --frames N --screenshot
 out.ppm`, `--make-config` to write a starting `cutecraft.cfg`, `--help` for the rest.
 
@@ -36,26 +37,33 @@ lists the saved worlds newest first, sit above it, and all of them pass through 
 carousel form picker with a turning 3D preview (the form is a session choice, never
 saved). SETTINGS - under the title and in the pause menu - edits every option in
 `cutecraft.cfg` on the device: herd limit, sneak mode, look sensitivity, camera,
-performance, sound, day length and the key bindings, writing the file on every change. Saves are plain
-text files, one per world, in a `saves` directory next to `cutecraft.cfg`; an older
-single `cutecraft-save.txt` is migrated there on first run. QUITting from the pause menu saves first, then asks
+performance, sound, day length and the key bindings, writing the file on every change. Saves are one
+checksummed binary file per world (`.sav`) in a `saves` directory next to `cutecraft.cfg`; the old
+text-format saves are rejected by design until a release says otherwise. QUITting from the pause menu saves first, then asks
 whether to return to the title or close the game; the world also autosaves every
 `autosave` seconds of play (default 90, `0` disables).
 
 ## Worlds
 
 Size is chosen when a world is created and the whole game reads it from the world spec —
-nothing is hard-coded.
+nothing is hard-coded. Every world is 80 blocks tall; the presets only dial the footprint.
 
 | Preset | Size | Chunks | Feel |
 | --- | --- | --- | --- |
-| small | 96 × 48 × 96 | 36 | a few minutes to walk edge to edge |
-| medium | 128 × 64 × 128 | 64 | the default |
-| large | 192 × 64 × 192 | 144 | the biggest the device is expected to hold |
+| small | 96 × 80 × 96 | 36 | a few minutes to walk edge to edge |
+| medium | 128 × 80 × 128 | 64 | the default |
+| large | 192 × 80 × 192 | 144 | the biggest the device is expected to hold |
+| custom | your own | varies | dial the footprint on the New World page |
+| experimental | 10000 × 80 × 10000 | streamed | never held in memory; streams as you walk |
 
 Terrain is generated in 16×N×16 chunks, one mesh and one draw call each, streamed in as
 you approach and dropped as you leave. Blocks you change are re-meshed on the spot, at
 most one chunk per frame.
+
+The world is cut into biomes — ocean, beach, desert, savanna, plains, forest, jungle,
+taiga and rocky highlands — from the same noise fields the terrain uses, so the ground,
+the plants and the animals all agree on the climate. Deserts grow cactus, taigas wear
+snow and spruce, jungles tangle with bamboo, and highlands break stone.
 
 ## Blocks
 
@@ -81,10 +89,11 @@ Middle click (or L2 on the pad) copies the block you are aiming at into the held
 
 ## Animals
 
-Fourteen species share the world: rabbits, chickens, deer, foxes, boars, wolves and pandas
-wander and graze; ducks and eagles take off when spooked, fly low over the hills and come
-down again; fish, turtles and axolotls swim the lakes; striped tigers and their white
-variants stalk the meadows. Every species except the fish and the eagle can be the form you
+Fourteen species share the world, and each climate keeps to its own: foxes and wolves prowl
+the taiga, pandas and tigers the jungle, deer, rabbits and chickens the plains and forest,
+boars the woods, ducks the beaches and eagles the highlands. Fish, turtles and axolotls
+fill the oceans, and the desert stays empty. Ducks and eagles take off when spooked, fly
+low and come down again. Every species except the fish and the eagle can be the form you
 walk around as, chosen on the form picker.
 
 ## Feel

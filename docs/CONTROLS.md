@@ -83,13 +83,15 @@ turns the selection - tap for one form at a time, hold to spin through them - an
 puts it on. The form is a session choice - it is never written to the save, and every
 form keeps the same camera and eye height.
 
-NEW WORLD is a page of rows - NAME, SIZE (CUSTOM adds its own sides and height rows,
-up to 512 blocks a side) and SEED - and confirming NAME opens an on-screen keyboard
-(move the lit token with the d-pad, `A` / `Enter` types it, the last row holds SPACE,
-DEL and DONE). The save stores the name and the title shows it beside the preset and
-seed. Saves live in a `saves` directory next to `cutecraft.cfg`, one plain text file
-per world named after it; an older single `cutecraft-save.txt` is moved into that
-directory on first run, so it still shows up under LOAD WORLD.
+NEW WORLD is a page of rows - NAME, SIZE and SEED, with CREATE at the bottom to build
+the world. SIZE cycles the presets - small, medium, large, custom and experimental -
+and CUSTOM adds a SIDES row to dial the footprint in chunk steps, up to 512 blocks a
+side; every world is 80 tall, so height is never a row. Confirming NAME opens an
+on-screen keyboard (move the lit token with the d-pad, `A` / `Enter` types it, the last
+row holds SPACE, DEL and DONE). The save stores the name and the title shows it beside
+the preset and seed. Saves live in a `saves` directory next to `cutecraft.cfg`, one
+checksummed binary file per world (`.sav`) named after it; the old text-format saves
+are rejected by design.
 
 In the world, `Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP, SETTINGS
 and QUIT. QUIT asks whether to return to the title screen or close the game - both save
@@ -139,7 +141,7 @@ dpad_right none`.
 | `animals` | Herd limit, 0 to 50 |
 | `fov` | Field of view in degrees |
 | `third_dist`, `third_height` | Where the third-person camera sits behind the fox |
-| `world` | `small`, `medium` or `large` |
+| `world` | `small`, `medium`, `large`, `custom` or `experimental` |
 | `seed` | Terrain seed |
 | `fps_cap` | 0 leaves it uncapped; the device default is 60 |
 | `render_scale` | 100 is native 640×480, 50 renders half-res and upscales |
