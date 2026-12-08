@@ -365,6 +365,28 @@ static void settings_frame(Game *g, const Intent *in) {
         sound_play(&g->snd, SFX_SELECT);
       }
     }
+    /* SELECT over a row unbinds its pad side, Backspace the keyboard side:
+     * unbinding is a row action and never enters capture, so a stray SELECT
+     * cannot rebind anything. During a capture SELECT binds as usual. */
+    if (g->set_row < ACT_COUNT) {
+      if (in->raw_btn_hit && in->raw_btn == SDL_CONTROLLER_BUTTON_BACK) {
+        if (cfg.binds[g->set_row].btn >= 0 || cfg.binds[g->set_row].btn2 >= 0) {
+          cfg.binds[g->set_row].btn = -1;
+          cfg.binds[g->set_row].btn2 = -1;
+          settings_save(g);
+          say(g, "%s UNBOUND", k_set_names[g->set_row]);
+          sound_play(&g->snd, SFX_SELECT);
+        }
+      } else if (in->raw_key_hit && in->raw_key == SDLK_BACKSPACE) {
+        if (cfg.binds[g->set_row].key || cfg.binds[g->set_row].key2) {
+          cfg.binds[g->set_row].key = 0;
+          cfg.binds[g->set_row].key2 = 0;
+          settings_save(g);
+          say(g, "%s UNBOUND", k_set_names[g->set_row]);
+          sound_play(&g->snd, SFX_SELECT);
+        }
+      }
+    }
     if (in->press[ACT_SNEAK]) {
       g->set_sub = false;
       g->set_row = main_row_of(SK_KEYS);
@@ -1565,6 +1587,164 @@ static void draw_newworld(Game *g) {
   if (g->nw_kb.open) draw_keyboard(g, &g->nw_kb);
 }
 
+/* ---------------------------------------------------------------- keybind glyphs
+ * The keybind page used to print binding names as words, and a word like "x"
+ * asks the player to remember which button it means. A glyph does not: a disc
+ * with a letter is a face button, a pill is select or start, a bar a bumper,
+ * a cross the dpad, and a framed square is always a keyboard key. The two
+ * vocabularies cannot be confused for each other, and the page shows the
+ * shape of the button rather than its number in some kernel's table. The HUD
+ * draws in rectangles only, so every glyph is a few stacked rects; they batch
+ * with the rest of the page into the same two draw calls. */
+
+/* A filled 16px circle as eight 2px rows - at this size the steps read as
+ * one curve, and the alternative is an outline the letter cannot sit in. */
+static void hud_disc16(Hud *h, int x, int y, float r, float g, float b, float a) {
+  static const int w[8] = {8, 12, 14, 16, 16, 14, 12, 8};
+  for (int i = 0; i < 8; ++i) hud_rect(h, x + (16 - w[i]) / 2, y + i * 2, w[i], 2, r, g, b, a);
+}
+
+/* One pad button as a glyph in the 16x16 box at (x, y). The shape names the
+ * family, the letter inside names the button; ids are the logical
+ * SDL_GameControllerButton numbers every pad path reports. */
+static void hud_pad_glyph(Hud *h, int id, int x, int y) {
+  const float lr = 0.88f, lg = 0.9f, lb = 0.93f; /* light glyph fill */
+  const float dr = 0.1f, dg = 0.11f, db = 0.13f; /* dark letter on top */
+  char letter[2];
+  switch (id) {
+  case 0:
+  case 1:
+  case 2:
+  case 3: /* A B X Y: disc with the letter in it */
+    hud_disc16(h, x, y, lr, lg, lb, 1.0f);
+    letter[0] = "ABXY"[id];
+    letter[1] = '\0';
+    hud_text(h, letter, x + 5, y + 4, 1, dr, dg, db, 1.0f);
+    break;
+  case 4: /* select: a plain pill */
+    hud_rect(h, x, y + 4, 16, 8, lr, lg, lb, 1.0f);
+    break;
+  case 5: /* guide: a short pill with a notch */
+    hud_rect(h, x + 2, y + 5, 12, 6, lr, lg, lb, 1.0f);
+    hud_rect(h, x + 6, y + 6, 4, 4, dr, dg, db, 1.0f);
+    break;
+  case 6: /* start: a pill with a notch in the middle */
+    hud_rect(h, x, y + 4, 16, 8, lr, lg, lb, 1.0f);
+    hud_rect(h, x + 6, y + 6, 4, 4, dr, dg, db, 1.0f);
+    break;
+  case 7:
+  case 8: /* L3 / R3: disc with the stick number in it */
+    hud_disc16(h, x, y, lr, lg, lb, 1.0f);
+    hud_text(h, id == 7 ? "L3" : "R3", x + 2, y + 4, 1, dr, dg, db, 1.0f);
+    break;
+  case 9:
+  case 10: /* L1 / R1: a bumper bar with the number under it */
+    hud_rect(h, x, y + 1, 16, 6, lr, lg, lb, 1.0f);
+    hud_text(h, id == 9 ? "L1" : "R1", x + 2, y + 9, 1, lr, lg, lb, 1.0f);
+    break;
+  case 11:
+  case 12:
+  case 13:
+  case 14: { /* dpad: a cross with this arm lit */
+    hud_rect(h, x + 5, y, 6, 16, 0.5f, 0.52f, 0.55f, 1.0f);
+    hud_rect(h, x, y + 5, 16, 6, 0.5f, 0.52f, 0.55f, 1.0f);
+    if (id == 11) hud_rect(h, x + 5, y, 6, 7, 1.0f, 1.0f, 1.0f, 1.0f);
+    if (id == 12) hud_rect(h, x + 5, y + 9, 6, 7, 1.0f, 1.0f, 1.0f, 1.0f);
+    if (id == 13) hud_rect(h, x, y + 5, 7, 6, 1.0f, 1.0f, 1.0f, 1.0f);
+    if (id == 14) hud_rect(h, x + 9, y + 5, 7, 6, 1.0f, 1.0f, 1.0f, 1.0f);
+    break;
+  }
+  default:
+    hud_text(h, "?", x + 5, y + 4, 1, 0.95f, 0.4f, 0.35f, 1.0f);
+    break;
+  }
+}
+
+/* One keyboard key as a framed square with its label inside. Returns the
+ * width drawn, since labels vary ("e" next to "lshift"). */
+static int hud_keycap(Hud *h, const char *label, int x, int y) {
+  int kw = hud_text_width(label, 1) + 8;
+  hud_rect(h, x, y + 1, kw, 14, 0.13f, 0.15f, 0.19f, 1.0f);
+  hud_frame_rect(h, x, y + 1, kw, 14, 1, 0.72f, 0.75f, 0.8f, 1.0f);
+  hud_text(h, label, x + 4, y + 4, 1, 0.92f, 0.94f, 0.97f, 1.0f);
+  return kw;
+}
+
+/* What a keybind row shows: the pad glyphs first, then the keyboard keys.
+ * The device build has no keyboard at all, so its key bindings stay off the
+ * page rather than promise a key that does nothing there. */
+enum { BTOK_MAX = 4 };
+struct BindTok {
+  bool pad;
+  int id;         /* pad button id when pad */
+  char label[16]; /* key label when not pad */
+  int w;          /* width in pixels */
+};
+
+static int bind_tokens(const Bind *b, struct BindTok *toks) {
+  int nt = 0;
+  if (b->btn >= 0 && nt < BTOK_MAX) {
+    toks[nt].pad = true;
+    toks[nt].id = b->btn;
+    toks[nt].label[0] = '\0';
+    toks[nt].w = 16;
+    ++nt;
+  }
+  if (b->btn2 >= 0 && b->btn2 != b->btn && nt < BTOK_MAX) {
+    toks[nt].pad = true;
+    toks[nt].id = b->btn2;
+    toks[nt].label[0] = '\0';
+    toks[nt].w = 16;
+    ++nt;
+  }
+#ifndef FOX_DEVICE
+  if (b->key && nt < BTOK_MAX) {
+    key_label(b->key, toks[nt].label, sizeof(toks[nt].label));
+    toks[nt].pad = false;
+    toks[nt].w = hud_text_width(toks[nt].label, 1) + 8;
+    ++nt;
+  }
+  if (b->key2 && b->key2 != b->key && nt < BTOK_MAX) {
+    key_label(b->key2, toks[nt].label, sizeof(toks[nt].label));
+    toks[nt].pad = false;
+    toks[nt].w = hud_text_width(toks[nt].label, 1) + 8;
+    ++nt;
+  }
+#endif
+  return nt;
+}
+
+/* Total width of a keybind row: name, gap, then the tokens. */
+static int bind_row_width(int action) {
+  struct BindTok toks[BTOK_MAX];
+  int nt = bind_tokens(&cfg.binds[action], toks);
+  int w = hud_text_width(k_set_names[action], 2) + 10;
+  if (!nt) return w + hud_text_width("NONE", 2);
+  for (int i = 0; i < nt; ++i) w += toks[i].w + (i ? 4 : 0);
+  return w;
+}
+
+/* One keybind row, centred as a group: the action name, then a glyph per pad
+ * binding and a keycap per keyboard binding. */
+static void draw_bind_row(Hud *h, int action, int y, int screen_w) {
+  struct BindTok toks[BTOK_MAX];
+  int nt = bind_tokens(&cfg.binds[action], toks);
+  int x = (screen_w - bind_row_width(action)) / 2;
+  hud_text(h, k_set_names[action], x, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+  x += hud_text_width(k_set_names[action], 2) + 10;
+  if (nt) {
+    for (int i = 0; i < nt; ++i) {
+      if (toks[i].pad)
+        hud_pad_glyph(h, toks[i].id, x, y);
+      else
+        hud_keycap(h, toks[i].label, x, y);
+      x += toks[i].w + 4;
+    }
+  } else {
+    hud_text(h, "NONE", x, y, 2, 0.45f, 0.48f, 0.52f, 1.0f);
+  }
+}
+
 /* The Settings page: same row layout as NEW WORLD. The top level is the herd
  * limit, the door into the keybind sub menu and BACK; the sub menu lists the
  * actions with their current bindings, and the captured row asks for the next
@@ -1588,42 +1768,46 @@ static void draw_settings(Game *g) {
   int top = hh / 2 - (rows * 22) / 2 + 6;
   for (int i = 0; i < rows; ++i) {
     int y = top + i * 22;
-    if (g->set_sub) {
-      if (i == SETB_BACK)
-        snprintf(buf, sizeof(buf), "BACK");
-      else if (g->set_capture == i)
-        snprintf(buf, sizeof(buf), "%-10s PRESS ANY BUTTON", k_set_names[i]);
-      else {
-        char lbl[48];
-        cfg_bind_label(&cfg.binds[i], lbl, sizeof(lbl));
-        snprintf(buf, sizeof(buf), "%-10s %s", k_set_names[i], lbl);
-      }
-    } else {
-      const SetRow *r = &k_pages[g->set_page][i];
-      if (r->kind == SK_DIAL || r->kind == SK_TOGGLE || r->kind == SK_CYCLE) {
-        /* Fixed columns for label and value: the row string must keep the same
-         * width whatever the value is, or changing a value re-centres the row
-         * and the text staggers sideways - the mistake every option shares, so
-         * the fix has to be in the format, not per option. */
-        /* 12 is the longest value any option shows, WHEN RUNNING. */
-        char val[32];
-        opt_fmt(r->opt, val, sizeof(val));
-        snprintf(buf, sizeof(buf), "%-13s %-12s", r->label, val);
+    /* Keybind rows draw as name plus glyphs, everything else is a text row.
+     * The cursor highlight needs the row's width before the row is drawn, so
+     * glyph rows measure first and draw afterwards. */
+    bool glyph_row = g->set_sub && i != SETB_BACK && g->set_capture != i;
+    if (!glyph_row) {
+      if (g->set_sub) {
+        if (i == SETB_BACK)
+          snprintf(buf, sizeof(buf), "BACK");
+        else
+          snprintf(buf, sizeof(buf), "%-10s PRESS ANY BUTTON", k_set_names[i]);
       } else {
-        snprintf(buf, sizeof(buf), "%s", r->label);
+        const SetRow *r = &k_pages[g->set_page][i];
+        if (r->kind == SK_DIAL || r->kind == SK_TOGGLE || r->kind == SK_CYCLE) {
+          /* Fixed columns for label and value: the row string must keep the same
+           * width whatever the value is, or changing a value re-centres the row
+           * and the text staggers sideways - the mistake every option shares, so
+           * the fix has to be in the format, not per option. */
+          /* 12 is the longest value any option shows, WHEN RUNNING. */
+          char val[32];
+          opt_fmt(r->opt, val, sizeof(val));
+          snprintf(buf, sizeof(buf), "%-13s %-12s", r->label, val);
+        } else {
+          snprintf(buf, sizeof(buf), "%s", r->label);
+        }
       }
     }
     if (i == g->set_row) {
-      int rw = hud_text_width(buf, 2) + 24;
+      int rw = (glyph_row ? bind_row_width(i) : hud_text_width(buf, 2)) + 24;
       hud_rect(h, (w - rw) / 2, y - 3, rw, 17, 0.85f, 0.55f, 0.16f, 0.9f);
     }
-    hud_text_centered(h, buf, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+    if (glyph_row)
+      draw_bind_row(h, i, y, w);
+    else
+      hud_text_centered(h, buf, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
   }
 
   const char *hint = g->set_capture >= 0
                          ? "PRESS A BUTTON OR KEY   START CANCELS"
                          : g->set_sub
-                             ? "UP DOWN SELECT   A CHOOSE   B BACK"
+                             ? "UP DOWN MOVE   A CHOOSE   SELECT UNBINDS   B BACK"
                              : "UP DOWN SELECT   LEFT RIGHT CHANGE   A CHOOSE   B BACK";
   hud_text_centered(h, hint, hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 }

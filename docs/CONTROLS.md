@@ -119,7 +119,12 @@ TIME (day / night, day length, autosave) - plus KEYBINDS and BACK. Left / right 
 dials, flips toggles and cycles the flee policy; holding a dial keeps it running.
 KEYBINDS opens all thirteen rebindable actions: `A` starts a capture and the next button or
 key you press becomes the new binding (`START` cancels, `B` goes back). Every change is
-written to `cutecraft.cfg` at once, so the page and the file never disagree.
+written to `cutecraft.cfg` at once, so the page and the file never disagree. Each row
+draws its bindings as glyphs - discs for the face and stick buttons, pills for select and
+start, bars for the bumpers, a lit cross for the D-pad, framed keycaps for keys - so the
+pad's `X` and the keyboard's `X` can never be read as the same thing. SELECT over a row
+clears its pad binding and Backspace clears its keyboard binding; inside a capture SELECT
+binds as usual.
 
 ## Rebinding
 
