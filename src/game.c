@@ -654,15 +654,26 @@ static void interact(Game *g, const Intent *in) {
       p->act_cooldown = 0.22f;
     }
   } else if (in->act[ACT_PLACE] && p->act_cooldown <= 0.0f) {
-    int bx = p->tx + p->nx, by = p->ty + p->ny, bz = p->tz + p->nz;
     Block put = (Block)p->hotbar[p->sel];
-    if (put != BLK_AIR && world_inb(w, bx, by, bz)) {
-      Block cur = world_get(w, bx, by, bz);
-      bool solid = k_blocks[put].solid;
-      if ((cur == BLK_AIR || cur == BLK_WATER) && !(solid && place_intersects_player(p, bx, by, bz))) {
-        world_set(w, bx, by, bz, put);
-        sound_play(&g->snd, SFX_PLACE);
-        p->act_cooldown = 0.22f;
+    if (put != BLK_AIR && world_inb(w, p->tx, p->ty, p->tz)) {
+      /* Aiming at water writes into the water itself - that is the only way
+       * to drain a pool you dislike, so a solid block replaces it instead of
+       * floating in the air above. */
+      int bx = p->tx, by = p->ty, bz = p->tz;
+      if (world_get(w, bx, by, bz) != BLK_WATER) {
+        bx += p->nx;
+        by += p->ny;
+        bz += p->nz;
+      }
+      if (world_inb(w, bx, by, bz)) {
+        Block cur = world_get(w, bx, by, bz);
+        bool solid = k_blocks[put].solid;
+        if ((cur == BLK_AIR || cur == BLK_WATER) &&
+            !(solid && place_intersects_player(p, bx, by, bz))) {
+          world_set(w, bx, by, bz, put);
+          sound_play(&g->snd, SFX_PLACE);
+          p->act_cooldown = 0.22f;
+        }
       }
     }
   }
