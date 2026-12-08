@@ -107,9 +107,15 @@ void player_update(Player *p, const World *w, const Intent *in, float dt) {
      handheld the thumb that holds B is the thumb that steers, so an earlier design where
      sneaking meant holding the key cost you the ability to walk while small. One press
      settles down, the next stands up. In flight the same button still means down, and is
-     read held there, because flying already frees the other thumb for the stick. */
-  if (in->press[ACT_SNEAK] && !p->flying) p->sneak_locked = !p->sneak_locked;
-  p->sneak = p->sneak_locked && !p->flying;
+     read held there, because flying already frees the other thumb for the stick.
+     `sneak_hold` in the config puts the hold form back for players who prefer it. */
+  if (cfg.sneak_hold) {
+    p->sneak = in->act[ACT_SNEAK] && !p->flying;
+    p->sneak_locked = p->sneak;
+  } else {
+    if (in->press[ACT_SNEAK] && !p->flying) p->sneak_locked = !p->sneak_locked;
+    p->sneak = p->sneak_locked && !p->flying;
+  }
 
   /* --- horizontal wish direction --- */
   float fx = -sinf(p->yaw), fz = -cosf(p->yaw);

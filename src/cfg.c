@@ -137,6 +137,7 @@ void cfg_defaults(Config *c) {
   c->invert_x = false;
   c->swap_sticks = false;
   c->dpad_look = false;
+  c->sneak_hold = false;
   c->fov_deg = 72.0f;
   c->third_dist = 3.8f;
   c->third_height = 0.0f; /* 0 = the orbit sits at first-person eye height */
@@ -240,6 +241,7 @@ bool cfg_load(Config *c, const char *path) {
     else if (!strcmp(key, "invert_x")) c->invert_x = parse_bool(val, c->invert_x);
     else if (!strcmp(key, "swap_sticks")) c->swap_sticks = parse_bool(val, c->swap_sticks);
     else if (!strcmp(key, "dpad_look")) c->dpad_look = parse_bool(val, c->dpad_look);
+    else if (!strcmp(key, "sneak_hold")) c->sneak_hold = parse_bool(val, c->sneak_hold);
     else if (!strcmp(key, "fov")) c->fov_deg = (float)atof(val);
     else if (!strcmp(key, "third_dist")) c->third_dist = (float)atof(val);
     else if (!strcmp(key, "third_height")) c->third_height = (float)atof(val);
@@ -289,6 +291,8 @@ bool cfg_write_template(const char *path) {
       "invert_x = 0\n"
       "swap_sticks = 0\n"
       "dpad_look = 0\n"
+      "# sneak_hold 1 crouches only while the button is held; 0 makes one press toggle it.\n"
+      "sneak_hold = 0\n"
       "\n"
       "fov = 72\n"
       "third_dist = 3.8\n"
@@ -298,7 +302,7 @@ bool cfg_write_template(const char *path) {
       "world = medium\n"
       "seed = 20231218\n"
       "\n"
-      "# animals = how many creatures the world keeps near you, 0 to 20. 0 is an empty world.\n"
+      "# animals = how many creatures the world keeps near you, 0 to 50. 0 is an empty world.\n"
       "# animals_flee = always | standing | never.  standing means crouch and they let you walk\n"
       "# up to them to look.\n"
       "animals = 14\n"
@@ -412,6 +416,7 @@ bool cfg_save(const Config *c, const char *path) {
          "invert_x = %d\n"
          "swap_sticks = %d\n"
          "dpad_look = %d\n"
+         "sneak_hold = %d\n"
          "\n"
          "fov = %g\n"
          "third_dist = %g\n"
@@ -434,7 +439,8 @@ bool cfg_save(const Config *c, const char *path) {
          "autosave = %d\n"
          "show_fps = %d\n",
          c->look_sens_x, c->look_sens_y, c->deadzone_move, c->deadzone_look, c->invert_y,
-         c->invert_x, c->swap_sticks, c->dpad_look, c->fov_deg, c->third_dist, c->third_height,
+         c->invert_x, c->swap_sticks, c->dpad_look, c->sneak_hold, c->fov_deg, c->third_dist,
+         c->third_height,
          world_spec(c->preset)->name, c->seed, c->animal_limit, flee_name(c->animals_flee),
          c->fps_cap, c->render_scale_pct, c->view_dist, c->day_night, c->day_length_sec, c->sound,
          c->volume_pct, c->autosave_sec, c->show_fps);

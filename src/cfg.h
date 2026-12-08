@@ -43,7 +43,7 @@ WorldPreset world_preset_by_name(const char *name, WorldPreset fallback);
  * to the large preset so the 1 GB device still has room left for meshes. */
 #define CUSTOM_STEP 16 /* one chunk */
 #define CUSTOM_SIDE_MIN 32
-#define CUSTOM_SIDE_MAX 192
+#define CUSTOM_SIDE_MAX 512
 #define CUSTOM_HEIGHT_MIN 32
 #define CUSTOM_HEIGHT_MAX 80
 
@@ -66,8 +66,10 @@ FleePolicy flee_by_name(const char *name, FleePolicy fallback);
 
 /* Herd size. ANIMAL_POOL is the array the creatures live in - the part that costs
  * memory and boxes per frame - so it is also the top of the range the Settings page
- * offers. Zero is a real choice: a world to build in with nothing wandering in it. */
-#define ANIMAL_POOL 20
+ * offers. Zero is a real choice: a world to build in with nothing wandering in it.
+ * 50 slots is a few KB of state and a flat per-frame loop; the herd only updates
+ * the ones that are active and near the player. */
+#define ANIMAL_POOL 50
 #define ANIMAL_LIMIT_MIN 0
 #define ANIMAL_LIMIT_MAX ANIMAL_POOL
 #define ANIMAL_LIMIT_DEFAULT 14
@@ -104,6 +106,7 @@ typedef struct {
   float deadzone_move, deadzone_look;
   bool invert_y, invert_x, swap_sticks;
   bool dpad_look;                 /* dpad also rotates the view (no analog stick) */
+  bool sneak_hold;                /* 1: crouch while held; 0: one press toggles it */
 
   /* camera */
   float fov_deg;
