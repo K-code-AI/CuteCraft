@@ -36,5 +36,7 @@ void hud_rect(Hud *h, int x, int y, int w, int hh, float r, float g, float b, fl
 void hud_frame_rect(Hud *h, int x, int y, int w, int hh, int thickness, float r, float g, float b,
                     float a);
 void hud_tile(Hud *h, int tile, int x, int y, int w, int hh, float a);
+void hud_tile_sub(Hud *h, int tile, int tx, int ty, int tw, int th, int x, int y, int w, int hh,
+                  float a);
 
 #endif /* FOX_HUD_H */

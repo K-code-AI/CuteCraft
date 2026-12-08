@@ -148,6 +148,9 @@ typedef enum {
   TL_TORCH,
   TL_CANDLE,
   TL_LANTERN,
+  /* Hanging lantern: same cage but drawn small and centred with clear
+   * margins, so its icon and world body read as the hanging variant. */
+  TL_HANGING_LANTERN,
   TL_STREET_LAMP,
   TL_CARPET,
   /* Iron plate: the fitted metal under the lamp bodies, poles, chains and

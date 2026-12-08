@@ -1781,6 +1781,81 @@ static void inv_frame(Game *g, const Intent *in) {
   }
 }
 
+/* Inventory and hotbar icons. Showing only the top face made every shape
+ * read as the same flat square, so draw a silhouette that hints at the
+ * world form instead, cutting matching windows out of the material tile so
+ * the texture stays continuous across the pieces. */
+static void inv_draw_icon(Hud *h, Block b, int x, int y, int s) {
+  const BlockInfo *bi = &k_blocks[b];
+  int t = bi->tile[FACE_YP];
+  int h2 = s / 2, h3 = s / 3, h4 = s / 4, h6 = s / 6;
+  switch (bi->shape) {
+  case SHAPE_SLAB: /* half a block sitting on the floor */
+    hud_tile_sub(h, t, 0, 16, 32, 16, x, y + h2, s, s - h2, 1.0f);
+    hud_rect(h, x, y + h2, s, 1, 1.0f, 1.0f, 1.0f, 0.20f);
+    break;
+  case SHAPE_STAIR: /* side profile: bottom half plus the raised half */
+    hud_tile_sub(h, t, 0, 16, 32, 16, x, y + h2, s, s - h2, 1.0f);
+    hud_tile_sub(h, t, 0, 0, 16, 16, x, y, h2, h2, 1.0f);
+    hud_rect(h, x + h2, y + h2, s - h2, 1, 1.0f, 1.0f, 1.0f, 0.25f);
+    break;
+  case SHAPE_CROSS: /* a tuft: the tile shrunk to the middle */
+    hud_tile_sub(h, t, 0, 0, 32, 32, x + h6, y + h6, s - 2 * h6, s - 2 * h6, 1.0f);
+    break;
+  case SHAPE_TORCH: /* slim body with the flame on top */
+    hud_tile_sub(h, t, 12, 0, 8, 32, x + h3, y, s - 2 * h3, s, 1.0f);
+    break;
+  case SHAPE_PANE: /* a thin plate seen edge on */
+    hud_tile_sub(h, t, 10, 0, 12, 32, x + h4, y, s - 2 * h4, s, 1.0f);
+    break;
+  case SHAPE_FENCE: /* centre post with two rails */
+    hud_tile_sub(h, t, 12, 0, 8, 32, x + h3, y, s - 2 * h3, s, 1.0f);
+    hud_tile_sub(h, t, 0, 10, 32, 6, x, y + s / 4, s, 2, 1.0f);
+    hud_tile_sub(h, t, 0, 20, 32, 6, x, y + s / 2, s, 2, 1.0f);
+    break;
+  case SHAPE_GATE: /* post, one rail and a latch */
+    hud_tile_sub(h, t, 12, 0, 8, 32, x + h3, y, s - 2 * h3, s, 1.0f);
+    hud_tile_sub(h, t, 0, 14, 32, 6, x, y + s / 3, s, 2, 1.0f);
+    hud_rect(h, x + s - 3, y + s / 3, 2, 2, 0.95f, 0.85f, 0.45f, 1.0f);
+    break;
+  case SHAPE_VINE: /* hangs down from its support */
+    hud_tile_sub(h, t, 10, 0, 12, 32, x + h3, y, s - 2 * h3, (s * 3) / 4, 1.0f);
+    break;
+  case SHAPE_POT: /* small box resting on the ground */
+    hud_tile_sub(h, t, 0, 16, 32, 16, x + h4, y + h2, h2, h2, 1.0f);
+    break;
+  case SHAPE_WALL: /* narrow shaft with a cap */
+    hud_tile_sub(h, t, 0, 10, 32, 22, x, y + s / 3, s, s - s / 3, 1.0f);
+    hud_rect(h, x, y + s / 3, s, 2, 1.0f, 1.0f, 1.0f, 0.15f);
+    break;
+  case SHAPE_PILLAR: /* column: shaft full height, half the width */
+    hud_tile_sub(h, t, 8, 0, 16, 32, x + h4, y, h2, s, 1.0f);
+    break;
+  case SHAPE_DOOR: /* tall leaf with a knob */
+    hud_tile_sub(h, t, 0, 0, 32, 32, x + h6, y, s - 2 * h6, s, 1.0f);
+    hud_rect(h, x + (s * 3) / 5, y + (s * 3) / 5, 2, 2, 0.95f, 0.85f, 0.45f, 1.0f);
+    break;
+  case SHAPE_CARPET: /* a rug on the floor */
+    hud_tile_sub(h, t, 0, 24, 32, 8, x, y + (s * 3) / 4, s, s - (s * 3) / 4, 1.0f);
+    break;
+  case SHAPE_FULL:
+  default:
+    hud_tile(h, t, x, y, s, s, 1.0f);
+    break;
+  case SHAPE_LAMP:
+    /* The three lights get different silhouettes: the standing lantern is
+     * the cage tile as-is, the hanging one carries its own centred-cage
+     * tile, and the street lamp is drawn as head-on-pole like the rig. */
+    if (b == BLK_STREET_LAMP) {
+      hud_tile_sub(h, t, 8, 8, 16, 16, x + s / 6, y, (s * 2) / 3, (s * 2) / 5, 1.0f);
+      hud_tile(h, TL_IRON, x + s / 2 - 1, y + (s * 2) / 5, 2, s - (s * 2) / 5, 1.0f);
+    } else {
+      hud_tile(h, t, x, y, s, s, 1.0f);
+    }
+    break;
+  }
+}
+
 static void draw_inv(Game *g) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
@@ -1834,8 +1909,7 @@ static void draw_inv(Game *g) {
       if (idx >= n) continue;
       int x = x0 + c * INV_CELL, y = gy + r * INV_CELL;
       hud_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 0.18f, 0.17f, 0.20f, 0.92f);
-      hud_tile(h, k_blocks[list[idx]].tile[FACE_YP], x + 5, y + 5, INV_CELL - 10, INV_CELL - 10,
-               1.0f);
+      inv_draw_icon(h, (Block)list[idx], x + 5, y + 5, INV_CELL - 10);
       if (g->inv_row == gr + 1 && g->inv_col == c)
         hud_frame_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 2, 1.0f, 0.85f, 0.45f, 1.0f);
     }
@@ -1850,8 +1924,7 @@ static void draw_inv(Game *g) {
     int x = hx + i * (slot + gap);
     Block b = (Block)g->player.hotbar[i];
     hud_rect(h, x, hy, slot, slot, 0.18f, 0.17f, 0.20f, 0.92f);
-    if (b != BLK_AIR)
-      hud_tile(h, k_blocks[b].tile[FACE_YP], x + 3, hy + 3, slot - 6, slot - 6, 1.0f);
+    if (b != BLK_AIR) inv_draw_icon(h, b, x + 3, hy + 3, slot - 6);
     if (i == g->player.sel)
       hud_frame_rect(h, x - 2, hy - 2, slot + 4, slot + 4, 2, 1.0f, 0.85f, 0.45f, 1.0f);
     if (i == g->inv_pick)
@@ -2050,7 +2123,7 @@ static void draw_hud(Game *g) {
       int x = x0 + i * (slot + gap);
       Block b = (Block)g->player.hotbar[i];
       hud_rect(h, x, y0, slot, slot, 0.18f, 0.17f, 0.20f, 0.92f);
-      if (b != BLK_AIR) hud_tile(h, k_blocks[b].tile[FACE_YP], x + 3, y0 + 3, slot - 6, slot - 6, 1.0f);
+      if (b != BLK_AIR) inv_draw_icon(h, b, x + 3, y0 + 3, slot - 6);
       if (i == g->player.sel) hud_frame_rect(h, x - 2, y0 - 2, slot + 4, slot + 4, 2, 1.0f, 0.85f, 0.45f, 1.0f);
     }
     if (g->player.hotbar[g->player.sel] != BLK_AIR) {

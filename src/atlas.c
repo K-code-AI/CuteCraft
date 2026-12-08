@@ -696,6 +696,26 @@ static void paint_deco(T t, int kind) {
           r = 255; g = 222 - (int)(52 * d); b = 140 - (int)(70 * d); a = 255;
           if (n < 0.08f) { g += 6; }
         }
+      } else if (kind == 6) {
+        /* hanging lantern: the cage drawn small and centred with clear
+         * margins. mesh_lamp samples only the middle window (u .30-.70,
+         * v .28-.72) for the body and draws the chain from the iron plate,
+         * so the margins stay empty and the icon reads as the hanging one. */
+        if (x >= 10 && x <= 22 && y >= 9 && y <= 23) {
+          int frame = (x == 10 || x == 22 || y == 9 || y == 23);
+          int bar = (x == 13 || x == 14 || x == 18 || x == 19);
+          int ring = (y == 12 || y == 20);
+          if (frame || bar || ring) {
+            r = 62; g = 50; b = 40; a = 255;
+            if (n < 0.1f) { r += 10; g += 9; b += 7; }
+          } else {
+            float dx = (x < 16 ? 16 - x : x - 15) / 4.0f;
+            float dy = (y < 16 ? 16 - y : y - 15) / 5.0f;
+            float d = (dx + dy) * 0.5f;
+            r = 255; g = 214 - (int)(58 * d); b = 128 - (int)(76 * d); a = 255;
+            if (n < 0.08f) { g += 8; b += 10; }
+          }
+        }
       } else if (kind == 4) {
         paint_carpet(t, 172, 62, 52);
       } else if (kind == 5) {
@@ -919,6 +939,7 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_TORCH; paint_deco(t, 0);
   t.tile = TL_CANDLE; paint_deco(t, 1);
   t.tile = TL_LANTERN; paint_deco(t, 2);
+  t.tile = TL_HANGING_LANTERN; paint_deco(t, 6);
   t.tile = TL_STREET_LAMP; paint_deco(t, 3);
   t.tile = TL_CARPET; paint_deco(t, 4);
   t.tile = TL_IRON; paint_iron(t);

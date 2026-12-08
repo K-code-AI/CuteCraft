@@ -191,3 +191,17 @@ void hud_tile(Hud *h, int tile, int x, int y, int w, int hh, float a) {
   hud_use_atlas(h);
   hud_push_quad(h, (float)x, (float)y, (float)w, (float)hh, u0, v0, u1, v1, 1.0f, 1.0f, 1.0f, a);
 }
+
+/* Same, but only a tx..tx+tw / ty..ty+th pixel window of the tile. The
+ * inventory icons need this: a stair or slab icon is built from matching
+ * pieces of one material tile so the texture stays continuous. */
+void hud_tile_sub(Hud *h, int tile, int tx, int ty, int tw, int th, int x, int y, int w, int hh,
+                  float a) {
+  float s = 1.0f / (float)ATLAS_PX;
+  float bu = (float)(tile % ATLAS_GRID) * (float)ATLAS_TILE;
+  float bv = (float)(tile / ATLAS_GRID) * (float)ATLAS_TILE;
+  float u0 = (bu + tx + 0.5f) * s, v0 = (bv + ty + 0.5f) * s;
+  float u1 = (bu + tx + tw - 0.5f) * s, v1 = (bv + ty + th - 0.5f) * s;
+  hud_use_atlas(h);
+  hud_push_quad(h, (float)x, (float)y, (float)w, (float)hh, u0, v0, u1, v1, 1.0f, 1.0f, 1.0f, a);
+}
