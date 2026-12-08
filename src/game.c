@@ -279,8 +279,14 @@ static void body_sounds(Game *g, float dt) {
     float d = p->walk_phase - g->step_phase;
     if (d < 0.0f) d += 1000.0f; /* the animation counter wraps on purpose */
     g->step_acc += d;
-    while (g->step_acc >= 0.5f) {
-      g->step_acc -= 0.5f;
+    /* One footfall per stride, not per animation unit. The phase counter runs
+     * at speed*2.4, so a 0.5 threshold fired twenty times a second while
+     * walking - a burst, not footsteps. A stride of five phase units puts a
+     * walk near two per second and a sneak near one, which is what a walk
+     * sounds like. */
+    const float stride = 5.0f;
+    while (g->step_acc >= stride) {
+      g->step_acc -= stride;
       sound_play(&g->snd, SFX_STEP);
       if (p->speed01 > 0.35f) particles_dust(&g->fx, p->pos, block_under(g), 2);
     }
