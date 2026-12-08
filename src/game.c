@@ -144,7 +144,10 @@ enum {
 };
 enum { SK_DIAL, SK_TOGGLE, SK_CYCLE, SK_SUB, SK_KEYS, SK_BACK };
 enum { PG_MAIN = 0, PG_INPUT, PG_CAMERA, PG_VIDEO, PG_AUDIO, PG_TIME, PG_COUNT };
-enum { SETB_BIND0 = 0, SETB_BIND1, SETB_BIND2, SETB_BIND3, SETB_BIND4, SETB_BIND5, SETB_BACK, SETB_ROWS };
+/* The keybind sub page lists every action, in Action-enum order, plus a BACK row:
+ * row i binds action i. Nothing may hide here - a missing row is an action the
+ * player can never rebind. */
+enum { SETB_BACK = ACT_COUNT, SETB_ROWS = ACT_COUNT + 1 };
 
 typedef struct {
   const char *label;
@@ -218,8 +221,14 @@ static int main_row_of(int kind) {
   return 0;
 }
 
-static const Action k_set_binds[6] = {ACT_JUMP, ACT_SNEAK, ACT_BREAK, ACT_PLACE, ACT_VIEW, ACT_FLY};
-static const char *k_set_names[6] = {"JUMP", "SNEAK", "BREAK", "PLACE", "VIEW", "FLY"};
+/* Display names for the keybind page, indexed by Action (see cfg.h). */
+static const char *k_set_names[ACT_COUNT] = {
+    [ACT_JUMP] = "JUMP",       [ACT_SNEAK] = "SNEAK",      [ACT_BREAK] = "BREAK",
+    [ACT_PLACE] = "PLACE",     [ACT_FLY] = "FLY",          [ACT_VIEW] = "VIEW",
+    [ACT_PREV] = "PREV",       [ACT_NEXT] = "NEXT",        [ACT_MENU] = "MENU",
+    [ACT_HELP] = "HELP",       [ACT_INVENTORY] = "INVENTORY", [ACT_PICK] = "PICK",
+    [ACT_QUIT] = "QUIT",
+};
 
 /* Every change lands on disk at once: a wrong tap on a small pad must not
  * survive a reboot, and the file stays the same shape the parser reads. */
@@ -341,7 +350,7 @@ static void settings_frame(Game *g, const Intent *in) {
   bool pick = in->press[ACT_JUMP] || in->press[ACT_PLACE];
 
   if (g->set_sub) {
-    /* The keybind page keeps its own short table and the capture flow. */
+    /* Row i is action i; the capture flow below owns the next input. */
     if (d) {
       g->set_row = (g->set_row + d + SETB_ROWS) % SETB_ROWS;
       sound_play(&g->snd, SFX_MENU);
@@ -352,7 +361,7 @@ static void settings_frame(Game *g, const Intent *in) {
         g->set_row = main_row_of(SK_KEYS);
         sound_play(&g->snd, SFX_SELECT);
       } else {
-        g->set_capture = k_set_binds[g->set_row];
+        g->set_capture = g->set_row;
         sound_play(&g->snd, SFX_SELECT);
       }
     }
@@ -380,7 +389,7 @@ static void settings_frame(Game *g, const Intent *in) {
       sound_play(&g->snd, SFX_SELECT);
     } else if (r->kind == SK_KEYS) {
       g->set_sub = true;
-      g->set_row = SETB_BIND0;
+      g->set_row = 0; /* first action row */
       sound_play(&g->snd, SFX_SELECT);
     } else if (r->kind == SK_BACK) {
       sound_play(&g->snd, SFX_SELECT);
@@ -1375,7 +1384,7 @@ void game_script_loadw(Game *g) { open_loadw(g); }
 void game_script_settings_sub(Game *g) {
   settings_open(g, FOX_TITLE);
   g->set_sub = true;
-  g->set_row = SETB_BIND0;
+  g->set_row = 0;
 }
 
 /* Open Settings inside a group page (1 input .. 5 time); --test-settings-page. */
@@ -1582,12 +1591,12 @@ static void draw_settings(Game *g) {
     if (g->set_sub) {
       if (i == SETB_BACK)
         snprintf(buf, sizeof(buf), "BACK");
-      else if (g->set_capture == (int)k_set_binds[i])
-        snprintf(buf, sizeof(buf), "%-6s PRESS ANY BUTTON", k_set_names[i]);
+      else if (g->set_capture == i)
+        snprintf(buf, sizeof(buf), "%-10s PRESS ANY BUTTON", k_set_names[i]);
       else {
         char lbl[48];
-        cfg_bind_label(&cfg.binds[k_set_binds[i]], lbl, sizeof(lbl));
-        snprintf(buf, sizeof(buf), "%-6s %s", k_set_names[i], lbl);
+        cfg_bind_label(&cfg.binds[i], lbl, sizeof(lbl));
+        snprintf(buf, sizeof(buf), "%-10s %s", k_set_names[i], lbl);
       }
     } else {
       const SetRow *r = &k_pages[g->set_page][i];
@@ -1990,8 +1999,22 @@ static void draw_help(Game *g) {
   hud_text_centered(h, "PAD: L STICK MOVE   R STICK LOOK", py, 1, 0.8f, 0.85f, 0.88f, 1.0f);
   hud_text_centered(h, "A JUMP / UP   B SNEAK, TOGGLES / DOWN", py + 12, 1, 0.8f, 0.85f, 0.88f,
                     1.0f);
-  hud_text_centered(h, "L1 PLACE   R1 BREAK   X FLY   SELECT VIEW", py + 24, 1, 0.8f, 0.85f, 0.88f,
-                    1.0f);
+  /* The action line names whatever the player has bound right now, not the
+   * defaults: after a rebind the help screen must not keep telling the old
+   * story, and on a handheld whose labels run against its kernel numbers the
+   * only honest names are the live ones. */
+  static const Action k_face_acts[5] = {ACT_PLACE, ACT_BREAK, ACT_FLY, ACT_VIEW, ACT_INVENTORY};
+  static const char *k_face_words[5] = {"PLACE", "BREAK", "FLY", "VIEW", "INVENTORY"};
+  char face[160], word[16];
+  face[0] = '\0';
+  for (int i = 0; i < 5; ++i) {
+    snprintf(word, sizeof(word), "%s", button_name(cfg.binds[k_face_acts[i]].btn));
+    for (char *p = word; *p; ++p)
+      if (*p >= 'a' && *p <= 'z') *p -= 32;
+    size_t used = strlen(face);
+    snprintf(face + used, sizeof(face) - used, "%s%s %s", i ? "   " : "", word, k_face_words[i]);
+  }
+  hud_text_centered(h, face, py + 24, 1, 0.8f, 0.85f, 0.88f, 1.0f);
   hud_text_centered(h, "L2 PICK   R2 USE DOORS / GATES", py + 36, 1, 0.8f, 0.85f, 0.88f, 1.0f);
   hud_text_centered(h, "DPAD BLOCKS   L3 HELP   START MENU", py + 48, 1, 0.8f, 0.85f, 0.88f,
                     1.0f);

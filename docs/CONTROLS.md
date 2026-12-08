@@ -14,11 +14,11 @@ keyboard is for building and testing on a desktop.
 | Break block | `E` | Left click | `R1` |
 | Place block | `Q` | Right click | `L1` |
 | Copy aimed block | — | Middle click | `L2` |
-| Toggle creative flight | `F` | — | `X` |
+| Toggle creative flight | `F` | — | `Y` |
 | Switch 1st / 3rd person | `C` | — | `Select` |
 | Previous / next block | `Z` `V` | Wheel | D-pad left / right |
 | Jump to a hotbar slot | `1`–`9`, `0` | — | — |
-| Open the inventory | `I` | — | remappable |
+| Open the inventory | `I` | — | `X` |
 | Menu, save and quit | `Esc` | — | `Start` |
 | Help overlay | `H` | — | Left stick click |
 | Grab or release the mouse | `Tab` | Left click grabs | — |
@@ -53,7 +53,10 @@ beside its own binary, the working directory, `/usr/config/SDL-GameControllerDB/
 `/storage/roms/ports/PortMaster/`, and if the device is still unmapped it reads the joystick
 directly in the plain Linux button order — `A B X Y`, `LB RB`, `Select Start`, stick clicks,
 dpad as hat or buttons. That covers the R36S `play_joystick` and most desktop pads with
-nothing to install. `--verbose` prints which pad was found and how it was reached.
+nothing to install. One wrinkle: the R36S shell prints its face buttons the other way round
+to the numbers its kernel reports, so on that pad the game trades `X` and `Y` back and the
+labels you see in the game match the labels on the shell. `--verbose` prints which pad was
+found and how it was reached.
 
 ## Menus
 
@@ -108,7 +111,7 @@ swap sticks, d-pad look), CAMERA (field of view, third-person distance and heigh
 VIDEO (fps cap, render scale, view distance, fps counter), AUDIO (sound, volume) and
 TIME (day / night, day length, autosave) - plus KEYBINDS and BACK. Left / right steps
 dials, flips toggles and cycles the flee policy; holding a dial keeps it running.
-KEYBINDS opens the six rebindable actions: `A` starts a capture and the next button or
+KEYBINDS opens all thirteen rebindable actions: `A` starts a capture and the next button or
 key you press becomes the new binding (`START` cancels, `B` goes back). Every change is
 written to `cutecraft.cfg` at once, so the page and the file never disagree.
 
