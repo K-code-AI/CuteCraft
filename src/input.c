@@ -227,6 +227,14 @@ bool input_pump(Intent *in) {
       open_first_pad(false);
     }
   }
+  /* Some handhelds mirror pad buttons onto the keyboard as well, so one press of X
+   * reaches us as a controller button and a key event at the same time. Key events
+   * are therefore buffered instead of acted on here: once the pad state has been
+   * sampled below, a key that arrived while any pad button is down is the same press
+   * seen twice and only the pad copy is kept. */
+  SDL_Keycode keyev[8];
+  int nkeyev = 0;
+
   SDL_Event e;
   while (SDL_PollEvent(&e)) {
     switch (e.type) {
@@ -255,17 +263,7 @@ bool input_pump(Intent *in) {
       }
       case SDL_KEYDOWN:
         if (e.key.repeat) break; /* auto-repeat is the OS's, not sixty presses a second */
-        in->raw_key = e.key.keysym.sym;
-        in->raw_key_hit = true;
-        if (e.key.keysym.sym == SDLK_TAB) {
-          input_set_mouse_capture(!g_capture);
-          break;
-        }
-        if (e.key.keysym.sym >= SDLK_1 && e.key.keysym.sym <= SDLK_9) {
-          in->hotbar_pick = e.key.keysym.sym - SDLK_1;
-        } else if (e.key.keysym.sym == SDLK_0) {
-          in->hotbar_pick = 9; /* the ten slots, 1..9 then 0 */
-        }
+        if (nkeyev < (int)(sizeof(keyev) / sizeof(keyev[0]))) keyev[nkeyev++] = e.key.keysym.sym;
         break;
       case SDL_MOUSEBUTTONDOWN:
         if (!g_capture && e.button.button == SDL_BUTTON_LEFT) input_set_mouse_capture(true);
@@ -292,13 +290,39 @@ bool input_pump(Intent *in) {
     g_btn_held[i] = cur;
   }
 
+  /* Any pad button down means the pad is in hand, so the keyboard goes dormant for
+   * the frame: buffered key events are then the pad's mirrored echo and must not
+   * fire the action bound to that letter as well. No pad button down, and the
+   * keyboard works exactly as before. */
+  bool pad_any = false;
+  for (int i = 0; i < 15; ++i)
+    if (pad_button(i)) {
+      pad_any = true;
+      break;
+    }
+
+  for (int i = 0; i < nkeyev && !pad_any; ++i) {
+    in->raw_key = keyev[i];
+    in->raw_key_hit = true;
+    if (keyev[i] == SDLK_TAB) {
+      input_set_mouse_capture(!g_capture);
+      continue;
+    }
+    if (keyev[i] >= SDLK_1 && keyev[i] <= SDLK_9) {
+      in->hotbar_pick = keyev[i] - SDLK_1;
+    } else if (keyev[i] == SDLK_0) {
+      in->hotbar_pick = 9; /* the ten slots, 1..9 then 0 */
+    }
+  }
+
   /* --- held state, sampled rather than event driven ---
    * Nothing above records a press: keys, pad buttons and the mouse are all read
    * from current state here, so a key that is still down stays down and one that
-   * is not stops, no matter which of the three reported it last. */
+   * is not stops, no matter which of the three reported it last. The keyboard half
+   * stays dormant while a pad button is down, same rule as the buffered keys. */
   for (int a = 0; a < ACT_COUNT; ++a) {
     const Bind *b = &cfg.binds[a];
-    if (key_down(b->key) || key_down(b->key2)) set_down(in, (Action)a);
+    if (!pad_any && (key_down(b->key) || key_down(b->key2))) set_down(in, (Action)a);
     if (pad_button(b->btn) || pad_button(b->btn2)) set_down(in, (Action)a);
   }
   if (mouse_button(SDL_BUTTON_LMASK)) set_down(in, ACT_BREAK);
@@ -337,11 +361,14 @@ bool input_pump(Intent *in) {
   }
 
   /* Keyboard movement. The pad feeds an analog stick, keys feed the same axes at full
-     deflection so walking feels identical apart from having no gradient. */
-  if (key_down('w') || key_down(SDLK_UP)) mz += 1.0f;
-  if (key_down('s') || key_down(SDLK_DOWN)) mz -= 1.0f;
-  if (key_down('d') || key_down(SDLK_RIGHT)) mx += 1.0f;
-  if (key_down('a') || key_down(SDLK_LEFT)) mx -= 1.0f;
+     deflection so walking feels identical apart from having no gradient. Dormant
+     while a pad button is held, so a mirrored key cannot walk as well as the stick. */
+  if (!pad_any) {
+    if (key_down('w') || key_down(SDLK_UP)) mz += 1.0f;
+    if (key_down('s') || key_down(SDLK_DOWN)) mz -= 1.0f;
+    if (key_down('d') || key_down(SDLK_RIGHT)) mx += 1.0f;
+    if (key_down('a') || key_down(SDLK_LEFT)) mx -= 1.0f;
+  }
 
   /* Mouse turning is a displacement for this frame, not a rate, so it joins after
      the sticks are scaled by dt below. Pushing the mouse down looks down. */
@@ -369,10 +396,12 @@ bool input_pump(Intent *in) {
   if (a0 >= 0.6f) nr = true;
   if (a1 >= 0.6f) nu = true; /* a1 is un-inverted left stick Y, up is positive */
   if (a1 <= -0.6f) nd = true;
-  if (key_down(SDLK_UP) || key_down('w')) nu = true;
-  if (key_down(SDLK_DOWN) || key_down('s')) nd = true;
-  if (key_down(SDLK_LEFT) || key_down('a')) nl = true;
-  if (key_down(SDLK_RIGHT) || key_down('d')) nr = true;
+  if (!pad_any) { /* same dormancy rule: arrows/WASD sleep while a pad button is held */
+    if (key_down(SDLK_UP) || key_down('w')) nu = true;
+    if (key_down(SDLK_DOWN) || key_down('s')) nd = true;
+    if (key_down(SDLK_LEFT) || key_down('a')) nl = true;
+    if (key_down(SDLK_RIGHT) || key_down('d')) nr = true;
+  }
   in->nav_up = nu && !g_nav_up;
   in->nav_down = nd && !g_nav_down;
   in->nav_left = nl && !g_nav_left;
