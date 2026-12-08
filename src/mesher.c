@@ -111,8 +111,18 @@ static int corner_ao(const World *w, int wx, int wy, int wz, int f, int corner) 
   return 3 - (s1 + s2 + sc);
 }
 
+/* A neighbour only hides one of our faces when it fills its whole cell: a
+ * slab or a stair is opaque but leaves half the cell open, so culling a face
+ * that reaches above their half against them left a see-through hole. Full
+ * cells cull everything; partial ones only the lower half they occupy. */
+static bool nb_full_cell(Block nb) {
+  return k_blocks[nb].opaque && k_blocks[nb].shape == SHAPE_FULL;
+}
+
 static bool should_emit(Block self, Block nb) {
-  if (k_blocks[nb].opaque) return false;
+  /* A full-cell neighbour hides the whole face; a slab or stair only hides
+   * the part it would actually cover, and that part is never all of it. */
+  if (nb_full_cell(nb)) return false;
   const BlockInfo *bi = &k_blocks[self];
   if (self == nb && (bi->cutout || bi->liquid || bi->blend)) return false;
   return true;
@@ -207,14 +217,6 @@ static void set_quad(Quad *q, const float *x, const float *y, const float *z, co
 /* Self-lit decoration bakes full brightness; everything else keeps the
  * directional shade it is given. */
 static float lit(const BlockInfo *bi, float shade) { return bi->emit ? 1.0f : shade; }
-
-/* A neighbour only hides one of our faces when it fills its whole cell: a
- * slab or a stair is opaque but leaves half the cell open, so culling a face
- * that reaches above their half against them left a see-through hole. Full
- * cells cull everything; partial ones only the lower half they occupy. */
-static bool nb_full_cell(Block nb) {
-  return k_blocks[nb].opaque && k_blocks[nb].shape == SHAPE_FULL;
-}
 
 /* --------------------------------------------------------------- shapes */
 
@@ -719,7 +721,10 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
   }
   /* the open half of the bottom top, and the raised half's four faces */
   Block ab = world_get(w, wx, y + 1, wz);
-  if (!k_blocks[ab].opaque) {
+  {
+    /* This face sits at slab height: whatever is in the cell above starts
+     * at the cell boundary, so nothing can ever cover it. Culling it
+     * against an opaque neighbour above opened a see-through pocket. */
     float b[6] = {ex0, ex1, SLAB_H, SLAB_H, ez0, ez1};
     Quad q;
     box_face_quad(&q, FACE_YP, b);
@@ -771,7 +776,9 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
   }
   if (y > 0) {
     Block bb = world_get(w, wx, y - 1, wz);
-    if (!k_blocks[bb].opaque) {
+    /* Only a full cell reaches the floor plane; a slab below stops half a
+     * block short and leaves this face exposed. */
+    if (!nb_full_cell(bb)) {
       float b[6] = {0, 1, 0, 0, 0, 1};
       Quad q;
       box_face_quad(&q, FACE_YM, b);
@@ -794,7 +801,9 @@ static bool mesh_fence(const World *w, MeshList *dst, int wx, int y, int wz, int
   for (int s = 0; s < 4; ++s) {
     int f = sides[s];
     Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
-    if (k_blocks[nb].opaque) continue;
+    /* The post spans the whole cell height, so a slab or stair neighbour
+     * only covers its lower half and must not cull the whole face. */
+    if (nb_full_cell(nb)) continue;
     Quad q;
     box_face_quad(&q, f, pb);
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
@@ -807,7 +816,8 @@ static bool mesh_fence(const World *w, MeshList *dst, int wx, int y, int wz, int
   }
   if (y > 0) {
     Block bb = world_get(w, wx, y - 1, wz);
-    if (!k_blocks[bb].opaque) {
+    /* Only a full cell reaches the floor plane the post stands on. */
+    if (!nb_full_cell(bb)) {
       Quad q;
       box_face_quad(&q, FACE_YM, pb);
       ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YM], lit(bi, face_shade[FACE_YM]));
@@ -839,7 +849,9 @@ static bool mesh_fence(const World *w, MeshList *dst, int wx, int y, int wz, int
                : k == 2 ? FACE_YP
                         : FACE_YM;
         Block lnb = world_get(w, wx + face_delta[lf][0], y, wz + face_delta[lf][2]);
-        if (k_blocks[lnb].opaque && lf != FACE_YP && lf != FACE_YM) continue;
+        /* The rail bands start at half height, so only a full cell hides
+         * their long sides; a slab or stair neighbour leaves them bare. */
+        if (nb_full_cell(lnb) && lf != FACE_YP && lf != FACE_YM) continue;
         Quad q;
         box_face_quad(&q, lf, b);
         ok &= push_quad(dst, lx, y, lz, &q, bi->tile[lf], lit(bi, face_shade[lf]));
