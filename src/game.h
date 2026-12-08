@@ -31,6 +31,12 @@ typedef struct {
   WorldPreset preset;
   uint32_t seed;
   bool seed_locked; /* typed with --seed: shown but not editable */
+  char name[24];    /* world name, saved with the save file */
+  int csx, csy;     /* custom size while WP_CUSTOM is on the page */
+  /* virtual keyboard, open over the NAME row */
+  bool kb_open;
+  int kb_r, kb_c;
+  int row;          /* cursor over NAME / SIZE / [SIDES / HEIGHT] / SEED / ANIMALS */
 } NewWorldUI;
 
 typedef struct {
@@ -50,6 +56,7 @@ typedef struct {
   GameState state;
   Menu menu;
   NewWorldUI nw;
+  char world_name[24]; /* shown on the title, saved in the save file */
   bool help_open; /* overlay on top of pause or play */
   bool confirm_exit;   /* pause menu asks: back to the title, or out of the game */
   int confirm_sel;
@@ -88,5 +95,6 @@ void game_draw(Game *g);
 void game_script_break(Game *g);
 /* Open the pause menu's exit question; only --test-quit uses it. */
 void game_script_quit_confirm(Game *g);
+void game_script_menu(Game *g, const char *name, bool kb);
 
 #endif /* FOX_GAME_H */

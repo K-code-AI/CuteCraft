@@ -5,6 +5,7 @@
  *   cutecraft-save 1
  *   world = medium
  *   seed = 20231218
+ *   name = Fox Hollow
  *   time = 0.342
  *   player = 64.500 24.000 64.500 -1.5708 -0.2094 0
  *   hotbar = GRASS DIRT PLANK LOG LEAVES STONE COBBLE SLATE SAND ORANGE TEAL VIOLET
@@ -34,7 +35,8 @@ void save_path(char *out, int out_len);
 
 /* Reads only the header - enough for the title screen to offer CONTINUE with
  * the right preset. Returns false with a message when there is no usable save. */
-bool save_peek(WorldPreset *preset_out, uint32_t *seed_out, char *msg, int msg_len);
+bool save_peek(WorldPreset *preset_out, uint32_t *seed_out, char *name_out, int name_len,
+               char *msg, int msg_len);
 
 /* True when a readable save exists. */
 bool save_exists(void);

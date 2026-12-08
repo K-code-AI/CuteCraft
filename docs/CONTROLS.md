@@ -53,13 +53,17 @@ devices — no mouse needed:
 | | Keyboard | R36S pad |
 | --- | --- | --- |
 | Move cursor | `↑` `↓` | D-pad up / down or left stick |
-| Change value (size, seed) | `←` `→` | D-pad left / right or left stick |
+| Change value (size, seed, animals) | `←` `→` | D-pad left / right or left stick |
 | Confirm | `Enter` or `Space` | `A` |
 | Back | `Esc` or `Shift` | `B` |
 | Help overlay | `H` | Left stick click |
 
-The title offers NEW WORLD (pick a size and seed) and CONTINUE, which is dimmed until a
-save exists. In the world, `Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP
+The title offers NEW WORLD and CONTINUE; CONTINUE is dimmed until a save exists. NEW
+WORLD is a page of rows - NAME, SIZE (CUSTOM adds its own sides and height rows), SEED
+and ANIMALS - and confirming NAME opens an on-screen keyboard (move the lit token with
+the d-pad, `A` / `Enter` types it, the last row holds SPACE, DEL and DONE). The save
+stores the name and the title shows it beside the preset and seed. In the world,
+`Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP
 and QUIT. QUIT asks whether to return to the title screen or close the game - both save
 first, and closing the window saves too. The world also autosaves every 90 seconds of
 play (`autosave` in `cutecraft.cfg`, in seconds, `0` disables).

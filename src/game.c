@@ -105,7 +105,9 @@ static void start_new_world(Game *g) {
     g->state = FOX_TITLE;
     return;
   }
-  fox_log("new world: %s seed %u", world_spec(g->nw.preset)->name, seed);
+  if (g->nw.name[0]) snprintf(g->world_name, sizeof(g->world_name), "%s", g->nw.name);
+  else snprintf(g->world_name, sizeof(g->world_name), "%s", world_spec(g->nw.preset)->name);
+  fox_log("new world: %s (%s) seed %u", g->world_name, world_spec(g->nw.preset)->name, seed);
   game_enter_world(g);
 }
 
@@ -118,7 +120,7 @@ static void continue_game(Game *g) {
   }
   WorldPreset preset = cfg.preset;
   uint32_t seed = cfg.seed;
-  if (!save_peek(&preset, &seed, msg, sizeof(msg))) {
+  if (!save_peek(&preset, &seed, NULL, 0, msg, sizeof(msg))) {
     say(g, "%s", msg);
     free(sg);
     return;
@@ -376,6 +378,16 @@ void game_show_title(Game *g) {
   g->nw.preset = cfg.preset;
   g->nw.seed = cfg.seed;
   g->nw.seed_locked = false;
+  g->nw.name[0] = '\0';
+  g->nw.kb_open = false;
+  g->nw.kb_r = g->nw.kb_c = 0;
+  g->nw.row = 0;
+  {
+    int sx, sy, sz;
+    world_spec_custom(&sx, &sy, &sz);
+    g->nw.csx = sx;
+    g->nw.csy = sy;
+  }
   build_title_menu(g);
   g->state = FOX_TITLE;
 }
@@ -384,6 +396,8 @@ bool game_enter_world(Game *g) {
   g->state = FOX_LOAD;
   g->autosave_t = 0.0f;
   g->confirm_exit = false;
+  if (!g->world_name[0])
+    snprintf(g->world_name, sizeof(g->world_name), "%s", world_spec(g->world.preset)->name);
   double t2 = fox_now();
   int guard = 0;
   while (stream_update(g, 6, 6, LOAD_RADIUS) && guard < 20000) {
@@ -420,22 +434,150 @@ static void menu_step(Game *g, int dir) {
   sound_play(&g->snd, SFX_MENU);
 }
 
-static void newworld_adjust(Game *g, int dir_x, bool vertical) {
-  if (vertical) {
-    menu_step(g, dir_x);
-    return;
+/* The NEW WORLD screen is a stack of rows: NAME, SIZE, SEED, ANIMALS, plus two
+ * sub-rows (SIDES / HEIGHT) while the custom size is on. Left/right adjusts the
+ * highlighted row; NAME opens the on-screen keyboard. The seed steps by one, or
+ * by a hundred once it is big enough to want it. */
+
+/* Logical rows. The physical layout inserts SIDES / HEIGHT between SIZE and
+ * SEED when the custom size is on, so a row number means different things on
+ * the two layouts and everything goes through nw_row_at(). */
+enum { NW_NAME = 0, NW_SIZE, NW_SIDES, NW_HEIGHT, NW_SEED, NW_ANIMALS };
+
+static int nw_nrows(const Game *g) { return g->nw.preset == WP_CUSTOM ? 6 : 4; }
+
+static int nw_row_at(const Game *g, int i) {
+  if (g->nw.preset != WP_CUSTOM)
+    return i < 2 ? i : (i == 2 ? NW_SEED : NW_ANIMALS);
+  switch (i) {
+    case 0: return NW_NAME;
+    case 1: return NW_SIZE;
+    case 2: return NW_SIDES;
+    case 3: return NW_HEIGHT;
+    case 4: return NW_SEED;
+    default: return NW_ANIMALS;
   }
-  if (g->menu.sel == 0) {
-    int p = (int)g->nw.preset + dir_x;
-    if (p < 0) p = WP_COUNT - 1;
-    if (p >= WP_COUNT) p = 0;
-    g->nw.preset = (WorldPreset)p;
+}
+
+static void nw_step(Game *g, int dir) {
+  int n = nw_nrows(g);
+  g->nw.row = (g->nw.row + dir + n) % n;
+  sound_play(&g->snd, SFX_MENU);
+}
+
+static void nw_adjust(Game *g, int dir) {
+  NewWorldUI *nw = &g->nw;
+  switch (nw_row_at(g, nw->row)) {
+    case NW_NAME:
+      break; /* typed with the keyboard, not dialled */
+    case NW_SIZE: {
+      int p = (int)nw->preset + dir;
+      if (p < 0) p = WP_COUNT - 1;
+      if (p >= WP_COUNT) p = 0;
+      nw->preset = (WorldPreset)p;
+      if (nw->preset == WP_CUSTOM) {
+        /* land on CUSTOM with the size the custom slot already holds */
+        int sx, sy, sz;
+        world_spec_custom(&sx, &sy, &sz);
+        nw->csx = sx;
+        nw->csy = sy;
+      }
+      break;
+    }
+    case NW_SIDES: {
+      int sx = nw->csx + dir * CUSTOM_STEP;
+      sx = fox_clampi(sx, CUSTOM_SIDE_MIN, CUSTOM_SIDE_MAX);
+      nw->csx = sx;
+      world_spec_set_custom(sx, nw->csy, sx);
+      break;
+    }
+    case NW_HEIGHT: {
+      int sy = nw->csy + dir * CUSTOM_STEP;
+      sy = fox_clampi(sy, CUSTOM_HEIGHT_MIN, CUSTOM_HEIGHT_MAX);
+      nw->csy = sy;
+      world_spec_set_custom(nw->csx, sy, nw->csx);
+      break;
+    }
+    case NW_SEED: {
+      long s = (long)nw->seed + dir * (nw->seed > 9999 ? 100 : 1);
+      if (s < 0) s = 0;
+      nw->seed = (uint32_t)s;
+      nw->seed_locked = false;
+      break;
+    }
+    case NW_ANIMALS:
+      cfg.animal_limit = fox_clampi(cfg.animal_limit + dir * 2, ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
+      break;
+  }
+}
+
+/* ---------------------------------------------------------------- keyboard */
+
+/* Three letter rows plus a row of words. The keyboard only ever appends, deletes
+ * and finishes; the name lives in nw.name as you type it. */
+#define KB_ROWS 4
+#define KB_COLS 10
+static const char *kb_row_letters(int r) {
+  static const char *rows[3] = {"QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
+  return rows[r];
+}
+static const char *kb_row_words(int r) {
+  static const char *words[3] = {"SPACE", "DEL", "DONE"};
+  return words[r];
+}
+static int kb_row_len(int r) {
+  if (r < 3) return (int)strlen(kb_row_letters(r));
+  return 3;
+}
+
+static void kb_backspace(NewWorldUI *nw) {
+  size_t n = strlen(nw->name);
+  if (n) nw->name[n - 1] = '\0';
+}
+
+static void kb_confirm(Game *g) {
+  NewWorldUI *nw = &g->nw;
+  if (nw->kb_r < 3) {
+    char c = kb_row_letters(nw->kb_r)[nw->kb_c];
+    size_t n = strlen(nw->name);
+    if (n + 1 < sizeof(nw->name)) {
+      nw->name[n] = c;
+      nw->name[n + 1] = '\0';
+    }
   } else {
-    long s = (long)g->nw.seed + dir_x * (g->nw.seed > 9999 ? 100 : 1);
-    if (s < 0) s = 0;
-    g->nw.seed = (uint32_t)s;
-    g->nw.seed_locked = false;
+    switch (nw->kb_c) {
+      case 0: { /* SPACE */
+        size_t n = strlen(nw->name);
+        if (n + 1 < sizeof(nw->name)) {
+          nw->name[n] = ' ';
+          nw->name[n + 1] = '\0';
+        }
+        break;
+      }
+      case 1: kb_backspace(nw); break;
+      default: nw->kb_open = false; break; /* DONE */
+    }
   }
+  sound_play(&g->snd, SFX_SELECT);
+}
+
+static void kb_frame(Game *g, const Intent *in) {
+  NewWorldUI *nw = &g->nw;
+  if (in->nav_left) {
+    nw->kb_c = (nw->kb_c + kb_row_len(nw->kb_r) - 1) % kb_row_len(nw->kb_r);
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if (in->nav_right) {
+    nw->kb_c = (nw->kb_c + 1) % kb_row_len(nw->kb_r);
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if (in->nav_up || in->nav_down) {
+    nw->kb_r = fox_clampi(nw->kb_r + (in->nav_up ? -1 : 1), 0, KB_ROWS - 1);
+    nw->kb_c = fox_clampi(nw->kb_c, 0, kb_row_len(nw->kb_r) - 1);
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) kb_confirm(g);
+  if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) nw->kb_open = false;
 }
 
 static void title_activate(Game *g) {
@@ -481,13 +623,24 @@ static bool menu_frame(Game *g, const Intent *in) {
       return true;
 
     case FOX_NEWWORLD:
-      if (in->nav_up) newworld_adjust(g, -1, true);
-      if (in->nav_down) newworld_adjust(g, +1, true);
-      if (in->nav_left) newworld_adjust(g, -1, false);
-      if (in->nav_right) newworld_adjust(g, +1, false);
+      if (g->nw.kb_open) {
+        kb_frame(g, in);
+        return true;
+      }
+      if (in->nav_up) nw_step(g, -1);
+      if (in->nav_down) nw_step(g, +1);
+      if (in->nav_left) nw_adjust(g, -1);
+      if (in->nav_right) nw_adjust(g, +1);
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
-        sound_play(&g->snd, SFX_SELECT);
-        start_new_world(g);
+        if (nw_row_at(g, g->nw.row) == NW_NAME) {
+          g->nw.kb_open = true;
+          g->nw.kb_r = 0;
+          g->nw.kb_c = 0;
+          sound_play(&g->snd, SFX_SELECT);
+        } else {
+          sound_play(&g->snd, SFX_SELECT);
+          start_new_world(g);
+        }
       }
       if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) g->state = FOX_TITLE; /* B / Esc back */
       return true;
@@ -656,6 +809,17 @@ void game_script_quit_confirm(Game *g) {
   g->state = FOX_PAUSE;
 }
 
+/* Open the NEW WORLD page (and optionally the name keyboard with a typed name)
+ * so headless shots can see the reworked menu. Only --test-menu uses it. */
+void game_script_menu(Game *g, const char *name, bool kb) {
+  g->state = FOX_NEWWORLD;
+  g->nw.row = 0;
+  if (name) snprintf(g->nw.name, sizeof(g->nw.name), "%s", name);
+  g->nw.kb_open = kb;
+  g->nw.kb_r = kb ? 0 : 0;
+  g->nw.kb_c = kb ? 4 : 0;
+}
+
 /* -------------------------------------------------------------------- draw */
 
 /* Menu rows share this layout so the title, NEW WORLD and pause screens all
@@ -695,12 +859,63 @@ static void draw_title(Game *g) {
   char buf[96];
   WorldPreset sp;
   uint32_t sd = 0;
-  if (save_peek(&sp, &sd, NULL, 0))
-    snprintf(buf, sizeof(buf), "SAVE: %s SEED %u", world_spec(sp)->name, sd);
-  else
+  char nm[24] = "";
+  if (save_peek(&sp, &sd, nm, sizeof(nm), NULL, 0)) {
+    if (nm[0])
+      snprintf(buf, sizeof(buf), "SAVE: %s   %s SEED %u", nm, world_spec(sp)->name, sd);
+    else
+      snprintf(buf, sizeof(buf), "SAVE: %s SEED %u", world_spec(sp)->name, sd);
+  } else {
     snprintf(buf, sizeof(buf), "NO SAVE IN %s", cfg_data_dir());
+  }
   hud_text_centered(h, buf, hh - 64, 1, 0.7f, 0.72f, 0.75f, 1.0f);
   hud_text_centered(h, "UP DOWN SELECT   START QUIT", hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
+}
+
+/* The name keyboard: letter rows as centred tokens with the cursor token lit,
+ * words (SPACE / DEL / DONE) on the last row. */
+static void draw_keyboard(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_rect(h, 0, 0, w, hh, 0.02f, 0.03f, 0.05f, 0.94f);
+
+  char buf[96];
+  snprintf(buf, sizeof(buf), "%s_", g->nw.name);
+  hud_text_centered(h, buf, hh / 4, 2, 1.0f, 0.85f, 0.5f, 1.0f);
+
+  int gap = 8;
+  int top = hh / 2 - 34;
+  for (int r = 0; r < KB_ROWS; ++r) {
+    int len = kb_row_len(r);
+    int tw[KB_COLS];
+    int total = gap * (len - 1);
+    for (int c = 0; c < len; ++c) {
+      char tok[8];
+      if (r < 3) {
+        tok[0] = kb_row_letters(r)[c];
+        tok[1] = '\0';
+      } else {
+        snprintf(tok, sizeof(tok), "%s", kb_row_words(c));
+      }
+      tw[c] = hud_text_width(tok, 2);
+      total += tw[c];
+    }
+    int x = (w - total) / 2;
+    int y = top + r * 26;
+    for (int c = 0; c < len; ++c) {
+      char tok[8];
+      if (r < 3) {
+        tok[0] = kb_row_letters(r)[c];
+        tok[1] = '\0';
+      } else {
+        snprintf(tok, sizeof(tok), "%s", kb_row_words(c));
+      }
+      if (g->nw.kb_r == r && g->nw.kb_c == c)
+        hud_rect(h, x - 4, y - 3, tw[c] + 8, 17, 0.85f, 0.55f, 0.16f, 0.95f);
+      hud_text(h, tok, x, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+      x += tw[c] + gap;
+    }
+  }
 }
 
 static void draw_newworld(Game *g) {
@@ -708,26 +923,46 @@ static void draw_newworld(Game *g) {
   int w = g->screen_w, hh = g->screen_h;
   hud_rect(h, 0, 0, w, hh, 0.05f, 0.07f, 0.10f, 1.0f);
 
-  hud_text_centered(h, "NEW WORLD", hh / 8, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+  hud_text_centered(h, "NEW WORLD", hh / 10, 3, 0.98f, 0.62f, 0.20f, 1.0f);
 
   char buf[96];
-  snprintf(buf, sizeof(buf), "SIZE    %s", world_spec(g->nw.preset)->name);
-  int row_y = hh / 2 - 8;
-  if (g->menu.sel == 0) hud_rect(h, w / 2 - 90, row_y - 3, 180, 17, 0.85f, 0.55f, 0.16f, 0.9f);
-  hud_text_centered(h, buf, row_y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+  int top = hh / 2 - 44;
+  for (int i = 0; i < nw_nrows(g); ++i) {
+    int y = top + i * 22;
+    bool sel = (g->nw.row == i);
+    switch (nw_row_at(g, i)) {
+      case NW_NAME:
+        snprintf(buf, sizeof(buf), "NAME    %s", g->nw.name[0] ? g->nw.name : "- - - -");
+        break;
+      case NW_SIZE:
+        snprintf(buf, sizeof(buf), "SIZE    %s", world_spec(g->nw.preset)->name);
+        break;
+      case NW_SIDES:
+        snprintf(buf, sizeof(buf), "SIDES   %d", g->nw.csx);
+        break;
+      case NW_HEIGHT:
+        snprintf(buf, sizeof(buf), "HEIGHT  %d", g->nw.csy);
+        break;
+      case NW_SEED:
+        snprintf(buf, sizeof(buf), "SEED    %u", g->nw.seed);
+        break;
+      default:
+        snprintf(buf, sizeof(buf), "ANIMALS %d", cfg.animal_limit);
+        break;
+    }
+    if (sel) {
+      int rw = hud_text_width(buf, 2) + 24;
+      hud_rect(h, (w - rw) / 2, y - 3, rw, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+    }
+    hud_text_centered(h, buf, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+  }
 
-  if (g->nw.seed_locked)
-    snprintf(buf, sizeof(buf), "SEED    %u", g->nw.seed);
-  else
-    snprintf(buf, sizeof(buf), "SEED    %u", g->nw.seed ? g->nw.seed : 0u);
-  int seed_y = row_y + 24;
-  if (g->menu.sel == 1) hud_rect(h, w / 2 - 90, seed_y - 3, 180, 17, 0.85f, 0.55f, 0.16f, 0.9f);
-  hud_text_centered(h, buf, seed_y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
-
-  const char *hint = g->menu.sel == 1 && !g->nw.seed_locked
-                         ? "LEFT RIGHT CHANGE   A START   B BACK"
-                         : "UP DOWN   A START   B BACK";
+  const char *hint =
+      g->nw.row == 0 ? "A TYPE NAME   B BACK" : "LEFT RIGHT CHANGE   A START   B BACK";
+  if (g->nw.kb_open) hint = "D-PAD MOVE   A TYPE   B BACK   START DONE";
   hud_text_centered(h, hint, hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
+
+  if (g->nw.kb_open) draw_keyboard(g);
 }
 
 static void draw_help(Game *g) {

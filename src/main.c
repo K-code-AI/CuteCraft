@@ -31,6 +31,8 @@ typedef struct {
   bool test_save;    /* scripted save/load check, no input needed */
   bool test_fx;      /* scripted block break, to see the chips */
   bool test_quit;    /* open the exit confirm so headless shots can see it */
+  bool test_menu;    /* open the NEW WORLD page so headless shots can see it */
+  bool test_kb;      /* with --test-menu, open the name keyboard too */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
   bool cam_set;
@@ -61,6 +63,7 @@ static void usage(const char *argv0) {
          "  --show-title           force the title screen even with --world or --headless\n"
          "  --test-save            place and remove one block, save, reload, verify, exit\n"
          "  --test-fx              break a block under the crosshair, to shot the chips\n"
+         "  --test-menu            open the NEW WORLD page (with --test-kb, the keyboard)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
          "  --verbose\n",
          argv0);
@@ -129,6 +132,8 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-save")) o->test_save = true;
     else if (!strcmp(a, "--test-fx")) o->test_fx = true;
     else if (!strcmp(a, "--test-quit")) o->test_quit = true;
+    else if (!strcmp(a, "--test-menu")) o->test_menu = true;
+    else if (!strcmp(a, "--test-kb")) o->test_kb = true;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
   }
@@ -197,7 +202,7 @@ int main(int argc, char **argv) {
       WorldPreset preset = cfg.preset;
       uint32_t seed = cfg.seed;
       char msg[96];
-      if (save_peek(&preset, &seed, msg, sizeof(msg))) {
+      if (save_peek(&preset, &seed, NULL, 0, msg, sizeof(msg))) {
         cfg.preset = preset;
         cfg.seed = seed;
         game_free(&game);
@@ -392,6 +397,8 @@ int main(int argc, char **argv) {
      * controller button takes, from here instead of the pad. */
     if (opt.test_fx && game.state == FOX_PLAY && (frame % 10) == 0) game_script_break(&game);
     if (opt.test_quit && frame == 10 && game.state == FOX_PLAY) game_script_quit_confirm(&game);
+    if (opt.test_menu && frame == 2 && game.state == FOX_TITLE)
+      game_script_menu(&game, "FOX HOLLOW", opt.test_kb);
 
     if (game.want_quit) running = false;
 
