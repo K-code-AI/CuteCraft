@@ -1424,9 +1424,13 @@ static void draw_settings(Game *g) {
     } else {
       const SetRow *r = &k_pages[g->set_page][i];
       if (r->kind == SK_DIAL || r->kind == SK_TOGGLE || r->kind == SK_CYCLE) {
+        /* Fixed columns for label and value: the row string must keep the same
+         * width whatever the value is, or changing a value re-centres the row
+         * and the text staggers sideways - the mistake every option shares, so
+         * the fix has to be in the format, not per option. */
         char val[32];
         opt_fmt(r->opt, val, sizeof(val));
-        snprintf(buf, sizeof(buf), "%-13s %s", r->label, val);
+        snprintf(buf, sizeof(buf), "%-13s %-9s", r->label, val);
       } else {
         snprintf(buf, sizeof(buf), "%s", r->label);
       }
