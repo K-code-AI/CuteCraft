@@ -150,6 +150,25 @@ typedef enum {
   TL_LANTERN,
   TL_STREET_LAMP,
   TL_CARPET,
+  /* Iron plate: the fitted metal under the lamp bodies, poles, chains and
+   * caps, so a sprite tile is never stretched over a metal part. */
+  TL_IRON,
+  /* One weave tile per colour the dyes come in, same pattern as TL_CARPET. */
+  TL_CARPET_WHITE,
+  TL_CARPET_BLACK,
+  TL_CARPET_LGRAY,
+  TL_CARPET_DGRAY,
+  TL_CARPET_YELLOW,
+  TL_CARPET_BLUE,
+  TL_CARPET_ORANGE,
+  TL_CARPET_GREEN,
+  TL_CARPET_VIOLET,
+  TL_CARPET_RED_ORANGE,
+  TL_CARPET_YELLOW_ORANGE,
+  TL_CARPET_YELLOW_GREEN,
+  TL_CARPET_BLUE_GREEN,
+  TL_CARPET_BLUE_VIOLET,
+  TL_CARPET_RED_VIOLET,
   TL_PAINTING,
   TL_BOOKSHELF,
   TL_TILE_COUNT

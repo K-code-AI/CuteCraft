@@ -477,24 +477,26 @@ static bool mesh_lamp(const World *w, MeshList *dst, int wx, int y, int wz, int 
   const BlockInfo *bi = &k_blocks[self];
   int tile = bi->tile[FACE_YP];
   float lit_s = lit(bi, 0.95f);
+  /* The iron parts wear the iron plate tile: stretching the glowing cage art
+   * over a pole or a cap made the metal read as a floating sprite. */
   if (self == BLK_HANGING_LANTERN) {
     const float chain[6] = {0.47f, 0.53f, 0.72f, 1.0f, 0.47f, 0.53f};
     const float body[6] = {0.30f, 0.70f, 0.28f, 0.72f, 0.30f, 0.70f};
-    return mesh_box(dst, lx, y, lz, chain, tile, 0.85f) &&
+    return mesh_box(dst, lx, y, lz, chain, TL_IRON, 0.85f) &&
            mesh_box(dst, lx, y, lz, body, tile, lit_s);
   }
   if (self == BLK_STREET_LAMP) {
     const float pole[6] = {0.45f, 0.55f, 0.0f, 0.78f, 0.45f, 0.55f};
     const float head[6] = {0.28f, 0.72f, 0.78f, 1.0f, 0.28f, 0.72f};
-    return mesh_box(dst, lx, y, lz, pole, tile, 0.9f) &&
+    return mesh_box(dst, lx, y, lz, pole, TL_IRON, 0.9f) &&
            mesh_box(dst, lx, y, lz, head, tile, lit_s);
   }
   const float base[6] = {0.30f, 0.70f, 0.0f, 0.08f, 0.30f, 0.70f};
   const float body[6] = {0.32f, 0.68f, 0.08f, 0.62f, 0.32f, 0.68f};
   const float cap[6] = {0.26f, 0.74f, 0.62f, 0.72f, 0.26f, 0.74f};
-  return mesh_box(dst, lx, y, lz, base, tile, 0.9f) &&
+  return mesh_box(dst, lx, y, lz, base, TL_IRON, 0.9f) &&
          mesh_box(dst, lx, y, lz, body, tile, lit_s) &&
-         mesh_box(dst, lx, y, lz, cap, tile, 0.9f);
+         mesh_box(dst, lx, y, lz, cap, TL_IRON, 0.9f);
 }
 
 /* A carpet is a wafer-thin rug; walk-through and cheap to draw. */
