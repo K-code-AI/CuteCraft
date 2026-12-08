@@ -26,6 +26,9 @@ static void say(Game *g, const char *fmt, ...) {
 
 /* ------------------------------------------------------------------ menus */
 
+static void inv_open(Game *g); /* defined with the inventory screen below */
+static void inv_frame(Game *g, const Intent *in);
+
 static void menu_reset(Menu *m) {
   m->n_items = 0;
   m->sel = 0;
@@ -1068,6 +1071,10 @@ static bool menu_frame(Game *g, const Intent *in) {
       settings_frame(g, in);
       return true;
 
+    case FOX_INVENTORY:
+      inv_frame(g, in);
+      return true;
+
     default:
       return false;
   }
@@ -1086,6 +1093,11 @@ void game_frame(Game *g, const Intent *in, float dt) {
 
   if (menu_frame(g, in)) return;
 
+  if (g->state == FOX_PLAY && in->press[ACT_INVENTORY]) {
+    inv_open(g);
+    sound_play(&g->snd, SFX_SELECT);
+    return;
+  }
   if (in->press[ACT_MENU]) {
     build_pause_menu(g);
     g->state = FOX_PAUSE;
@@ -1487,6 +1499,154 @@ static void draw_loadw(Game *g) {
   hud_text_centered(h, "UP DOWN SELECT   A CHOOSE   B BACK", hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 }
 
+/* ---------------------------------------------------------------- inventory */
+/* The block library screen. The grid is every block except air, in table
+ * order, with the hotbar as one extra row so the cursor can reach both:
+ * confirming on a grid cell writes the block into the selected hotbar slot,
+ * confirming on a hotbar slot stages it and a second confirm swaps the two.
+ * Nothing here needs to know which blocks exist - adding a row to k_blocks
+ * grows the grid on its own. Categories and search arrive on top of this. */
+#define INV_COLS 10
+#define INV_CELL 40
+#define INV_ROWS 7
+
+static int inv_count(void) { return BLK_COUNT - 1; } /* the list skips BLK_AIR */
+static int inv_rows(void) { return (inv_count() + INV_COLS - 1) / INV_COLS; }
+static int inv_row_width(int row) {
+  if (row >= inv_rows()) return HOTBAR_SLOTS;
+  return fox_min(INV_COLS, inv_count() - row * INV_COLS);
+}
+
+static void inv_open(Game *g) {
+  g->state = FOX_INVENTORY;
+  g->inv_row = 0;
+  g->inv_col = 0;
+  g->inv_top = 0;
+  g->inv_pick = -1;
+}
+
+void game_script_inv(Game *g) { inv_open(g); }
+
+static void inv_frame(Game *g, const Intent *in) {
+  if (in->press[ACT_MENU] || in->press[ACT_SNEAK] || in->press[ACT_INVENTORY]) {
+    sound_play(&g->snd, SFX_SELECT);
+    g->state = FOX_PLAY;
+    return;
+  }
+  int rows = inv_rows();
+  if (in->hotbar_pick >= 0) {
+    g->player.sel = in->hotbar_pick;
+    g->inv_pick = -1;
+    sound_play(&g->snd, SFX_SELECT);
+    say(g, "SLOT %d", g->player.sel + 1);
+  }
+  int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
+  if (d) g->inv_row = fox_clampi(g->inv_row + d, 0, rows);
+  int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
+  if (h) g->inv_col = fox_clampi(g->inv_col + h, 0, INV_COLS - 1);
+  g->inv_col = fox_clampi(g->inv_col, 0, inv_row_width(g->inv_row) - 1);
+  /* keep the cursor row inside the visible window */
+  if (g->inv_row < g->inv_top) g->inv_top = g->inv_row;
+  if (g->inv_row >= g->inv_top + INV_ROWS) g->inv_top = g->inv_row - INV_ROWS + 1;
+  g->inv_top = fox_clampi(g->inv_top, 0, fox_maxi(0, rows + 1 - INV_ROWS));
+
+  if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+    if (g->inv_row < rows) {
+      int idx = g->inv_row * INV_COLS + g->inv_col;
+      if (idx < inv_count()) {
+        g->player.hotbar[g->player.sel] = idx + 1; /* block ids run from 1 */
+        sound_play(&g->snd, SFX_SELECT);
+        say(g, "%s -> SLOT %d", k_blocks[idx + 1].name, g->player.sel + 1);
+      }
+    } else {
+      int slot = g->inv_col;
+      if (slot >= HOTBAR_SLOTS) return;
+      if (g->inv_pick < 0) {
+        g->inv_pick = slot;
+        sound_play(&g->snd, SFX_SELECT);
+        say(g, "SLOT %d STAGED - CONFIRM ANOTHER TO SWAP", slot + 1);
+      } else if (g->inv_pick == slot) {
+        g->inv_pick = -1;
+        say(g, "SWAP CANCELLED");
+      } else {
+        int t = g->player.hotbar[g->inv_pick];
+        g->player.hotbar[g->inv_pick] = g->player.hotbar[slot];
+        g->player.hotbar[slot] = t;
+        g->inv_pick = -1;
+        sound_play(&g->snd, SFX_SELECT);
+        say(g, "SLOTS SWAPPED");
+      }
+    }
+  }
+}
+
+static void draw_inv(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_rect(h, 0, 0, w, hh, 0.0f, 0.0f, 0.0f, 0.78f);
+
+  int rows = inv_rows();
+  int gw = INV_COLS * INV_CELL;
+  int x0 = (w - gw) / 2;
+  int gy = 44;
+  int panel_h = 12 + 20 + INV_ROWS * INV_CELL + 12 + INV_CELL + 12 + 16;
+  int py = (hh - panel_h) / 2;
+  hud_rect(h, x0 - 12, py, gw + 24, panel_h, 0.10f, 0.11f, 0.14f, 0.95f);
+  hud_frame_rect(h, x0 - 12, py, gw + 24, panel_h, 2, 0.35f, 0.33f, 0.40f, 1.0f);
+  hud_text_centered(h, "INVENTORY", py + 14, 2, 0.98f, 0.62f, 0.20f, 1.0f);
+  if (rows > INV_ROWS) {
+    char pg[24];
+    snprintf(pg, sizeof(pg), "%d-%d/%d", g->inv_top + 1, fox_min(g->inv_top + INV_ROWS, rows),
+             rows);
+    hud_text(h, pg, x0 + gw - 40, py + 16, 1, 0.7f, 0.72f, 0.78f, 1.0f);
+  }
+
+  for (int r = 0; r < INV_ROWS; ++r) {
+    int gr = g->inv_top + r;
+    if (gr >= rows) break;
+    for (int c = 0; c < inv_row_width(gr); ++c) {
+      int idx = gr * INV_COLS + c;
+      if (idx >= inv_count()) continue;
+      int x = x0 + c * INV_CELL, y = gy + r * INV_CELL;
+      hud_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 0.18f, 0.17f, 0.20f, 0.92f);
+      hud_tile(h, k_blocks[idx + 1].tile[FACE_YP], x + 5, y + 5, INV_CELL - 10, INV_CELL - 10,
+               1.0f);
+      if (g->inv_row == gr && g->inv_col == c)
+        hud_frame_rect(h, x + 1, y + 1, INV_CELL - 2, INV_CELL - 2, 2, 1.0f, 0.85f, 0.45f, 1.0f);
+    }
+  }
+
+  /* hotbar row: same slots the HUD draws, plus the staged-swap marker */
+  int hy = gy + INV_ROWS * INV_CELL + 12;
+  int slot = INV_CELL - 4, gap = 4;
+  int total = HOTBAR_SLOTS * slot + (HOTBAR_SLOTS - 1) * gap;
+  int hx = (w - total) / 2;
+  for (int i = 0; i < HOTBAR_SLOTS; ++i) {
+    int x = hx + i * (slot + gap);
+    Block b = (Block)g->player.hotbar[i];
+    hud_rect(h, x, hy, slot, slot, 0.18f, 0.17f, 0.20f, 0.92f);
+    if (b != BLK_AIR)
+      hud_tile(h, k_blocks[b].tile[FACE_YP], x + 3, hy + 3, slot - 6, slot - 6, 1.0f);
+    if (i == g->player.sel)
+      hud_frame_rect(h, x - 2, hy - 2, slot + 4, slot + 4, 2, 1.0f, 0.85f, 0.45f, 1.0f);
+    if (i == g->inv_pick)
+      hud_frame_rect(h, x + 2, hy + 2, slot - 4, slot - 4, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+    if (g->inv_row == rows && g->inv_col == i)
+      hud_frame_rect(h, x - 4, hy - 4, slot + 8, slot + 8, 2, 0.6f, 0.9f, 1.0f, 1.0f);
+  }
+
+  /* name of the cell under the cursor, so the grid is readable at a glance */
+  char nm[48];
+  nm[0] = '\0';
+  if (g->inv_row < rows) {
+    int idx = g->inv_row * INV_COLS + g->inv_col;
+    if (idx < inv_count()) snprintf(nm, sizeof(nm), "%s", k_blocks[idx + 1].name);
+  }
+  if (nm[0]) hud_text_centered(h, nm, hy + slot + 4, 1, 1.0f, 0.92f, 0.7f, 0.95f);
+  hud_text_centered(h, "DPAD MOVE   A ASSIGN / SWAP   1-0 SLOT   B CLOSE", hh - 24, 1, 0.62f,
+                    0.66f, 0.7f, 1.0f);
+}
+
 static void draw_help(Game *g) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
@@ -1499,16 +1659,18 @@ static void draw_help(Game *g) {
   hud_text_centered(h, "CONTROLS", top, 2, 0.98f, 0.62f, 0.20f, 1.0f);
 
   static const char *kLeft[] = {"WASD   MOVE", "MOUSE  LOOK", "SPACE  JUMP / UP",
-                                "SHIFT  SNEAK, TOGGLES", "E      BREAK", "Q      PLACE"};
+                                "SHIFT  SNEAK, TOGGLES", "E      BREAK", "Q      PLACE",
+                                "TAB    MOUSE"};
   static const char *kRight[] = {"F      FLY", "C      VIEW", "Z V    BLOCKS",
-                                 "ESC    MENU", "H      HELP", "TAB    MOUSE"};
+                                 "I      INVENTORY", "ESC    MENU", "H      HELP",
+                                 "1-0    HOTBAR SLOTS"};
   int ly = top + 24;
   for (unsigned i = 0; i < sizeof(kLeft) / sizeof(kLeft[0]); ++i) {
     hud_text(h, kLeft[i], 24, ly + (int)i * 12, 1, 0.9f, 0.92f, 0.95f, 1.0f);
     hud_text(h, kRight[i], 24 + col_w, ly + (int)i * 12, 1, 0.9f, 0.92f, 0.95f, 1.0f);
   }
 
-  int py = ly + 6 * 12 + 14;
+  int py = ly + 7 * 12 + 14;
   hud_text_centered(h, "PAD: L STICK MOVE   R STICK LOOK", py, 1, 0.8f, 0.85f, 0.88f, 1.0f);
   hud_text_centered(h, "A JUMP / UP   B SNEAK, TOGGLES / DOWN", py + 12, 1, 0.8f, 0.85f, 0.88f,
                     1.0f);
@@ -1617,10 +1779,14 @@ static void draw_hud(Game *g) {
   }
   hud_begin(h, &g->rend, g->screen_w, g->screen_h);
 
+  bool inv = (g->state == FOX_INVENTORY);
+
   /* crosshair */
-  int cx = g->screen_w / 2, cy = g->screen_h / 2;
-  hud_rect(h, cx - 5, cy, 11, 1, 1.0f, 1.0f, 1.0f, 0.75f);
-  hud_rect(h, cx, cy - 5, 1, 11, 1.0f, 1.0f, 1.0f, 0.75f);
+  if (!inv) {
+    int cx = g->screen_w / 2, cy = g->screen_h / 2;
+    hud_rect(h, cx - 5, cy, 11, 1, 1.0f, 1.0f, 1.0f, 0.75f);
+    hud_rect(h, cx, cy - 5, 1, 11, 1.0f, 1.0f, 1.0f, 0.75f);
+  }
 
   char buf[128];
   snprintf(buf, sizeof(buf), "%d FPS  %d DRAW", g->fps, g->draws_last_frame);
@@ -1652,17 +1818,19 @@ static void draw_hud(Game *g) {
   int total = HOTBAR_SLOTS * slot + (HOTBAR_SLOTS - 1) * gap;
   int x0 = (g->screen_w - total) / 2;
   int y0 = g->screen_h - slot - 10;
-  hud_rect(h, x0 - 4, y0 - 4, total + 8, slot + 8, 0.0f, 0.0f, 0.0f, 0.42f);
-  for (int i = 0; i < HOTBAR_SLOTS; ++i) {
-    int x = x0 + i * (slot + gap);
-    Block b = (Block)g->player.hotbar[i];
-    hud_rect(h, x, y0, slot, slot, 0.18f, 0.17f, 0.20f, 0.92f);
-    if (b != BLK_AIR) hud_tile(h, k_blocks[b].tile[FACE_YP], x + 3, y0 + 3, slot - 6, slot - 6, 1.0f);
-    if (i == g->player.sel) hud_frame_rect(h, x - 2, y0 - 2, slot + 4, slot + 4, 2, 1.0f, 0.85f, 0.45f, 1.0f);
-  }
-  if (g->player.hotbar[g->player.sel] != BLK_AIR) {
-    hud_text_centered(h, k_blocks[(Block)g->player.hotbar[g->player.sel]].name, y0 - 14, 1, 1.0f,
-                      0.92f, 0.7f, 0.95f);
+  if (!inv) { /* the inventory screen draws its own hotbar row */
+    hud_rect(h, x0 - 4, y0 - 4, total + 8, slot + 8, 0.0f, 0.0f, 0.0f, 0.42f);
+    for (int i = 0; i < HOTBAR_SLOTS; ++i) {
+      int x = x0 + i * (slot + gap);
+      Block b = (Block)g->player.hotbar[i];
+      hud_rect(h, x, y0, slot, slot, 0.18f, 0.17f, 0.20f, 0.92f);
+      if (b != BLK_AIR) hud_tile(h, k_blocks[b].tile[FACE_YP], x + 3, y0 + 3, slot - 6, slot - 6, 1.0f);
+      if (i == g->player.sel) hud_frame_rect(h, x - 2, y0 - 2, slot + 4, slot + 4, 2, 1.0f, 0.85f, 0.45f, 1.0f);
+    }
+    if (g->player.hotbar[g->player.sel] != BLK_AIR) {
+      hud_text_centered(h, k_blocks[(Block)g->player.hotbar[g->player.sel]].name, y0 - 14, 1, 1.0f,
+                        0.92f, 0.7f, 0.95f);
+    }
   }
 
   if (g->status_time > 0.0f) {
@@ -1671,6 +1839,7 @@ static void draw_hud(Game *g) {
                       fox_clampf(g->status_time, 0.0f, 1.0f));
   }
 
+  if (inv) draw_inv(g);
   if (g->state == FOX_PAUSE) draw_pause(g);
   if (g->help_open) draw_help(g);
   hud_end(h);

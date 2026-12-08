@@ -87,7 +87,8 @@ FleePolicy flee_by_name(const char *name, FleePolicy fallback) {
 }
 
 static const char *const k_action_names[ACT_COUNT] = {
-    "jump", "sneak", "break", "place", "fly", "view", "prev", "next", "menu", "help", "quit",
+    "jump", "sneak", "break", "place", "fly", "view", "prev", "next", "menu", "help",
+    "inventory", "quit",
 };
 
 const char *action_name(Action a) {
@@ -183,6 +184,7 @@ void cfg_defaults(Config *c) {
   c->binds[ACT_NEXT].btn = 14;  c->binds[ACT_NEXT].key = 'v';
   c->binds[ACT_MENU].btn = 6;   c->binds[ACT_MENU].key = 27;      /* START / esc */
   c->binds[ACT_HELP].btn = 7;   c->binds[ACT_HELP].key = 'h';     /* L3 stick click */
+  c->binds[ACT_INVENTORY].key = 'i'; /* keyboard only; the pad face is full, remap to taste */
   c->binds[ACT_QUIT].key = 'x';   /* keyboard only; device quits from the menu */
 }
 

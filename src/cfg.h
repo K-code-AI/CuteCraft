@@ -87,6 +87,7 @@ typedef enum {
   ACT_NEXT,
   ACT_MENU,      /* pause + save */
   ACT_HELP,
+  ACT_INVENTORY, /* creative: the block library screen */
   ACT_QUIT,
   ACT_COUNT
 } Action;

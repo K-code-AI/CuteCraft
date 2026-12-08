@@ -39,6 +39,7 @@ typedef struct {
   int test_settings_page;  /* open Settings inside group 1..5 for headless shots */
   bool test_sides;   /* NEW WORLD with the custom sides wound to the maximum */
   bool test_loadw;   /* open the LOAD WORLD page so headless shots can see it */
+  bool test_inv;     /* open the inventory screen so headless shots can see it */
   int species;       /* --species N: start in that form, for shots and QA */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
@@ -77,6 +78,7 @@ static void usage(const char *argv0) {
          "  --test-settings-page N Settings, inside group N (1 input .. 5 time)\n"
          "  --test-sides           NEW WORLD custom sizes at the 512 clamp\n"
          "  --test-loadw           open the LOAD WORLD page\n"
+         "  --test-inv             open the inventory screen (in a world)\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox, 4 boar,\n"
          "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
@@ -156,6 +158,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-settings-page") && nxt) o->test_settings_page = atoi(nxt), i++;
     else if (!strcmp(a, "--test-sides")) o->test_sides = true;
     else if (!strcmp(a, "--test-loadw")) o->test_loadw = true;
+    else if (!strcmp(a, "--test-inv")) o->test_inv = true;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
@@ -478,6 +481,7 @@ int main(int argc, char **argv) {
       game_script_settings_page(&game, opt.test_settings_page);
     if (opt.test_sides && frame == 2 && game.state == FOX_TITLE) game_script_nw_sides_max(&game);
     if (opt.test_loadw && frame == 2 && game.state == FOX_TITLE) game_script_loadw(&game);
+    if (opt.test_inv && frame == 2 && game.state == FOX_PLAY) game_script_inv(&game);
 
     if (game.want_quit) running = false;
 

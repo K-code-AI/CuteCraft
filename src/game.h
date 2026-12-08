@@ -18,7 +18,8 @@ typedef enum {
   FOX_PLAY,
   FOX_PAUSE,
   FOX_SETTINGS,
-  FOX_LOADW
+  FOX_LOADW,
+  FOX_INVENTORY /* creative: the block library over a frozen world */
 } GameState;
 
 /* Menu rows: one selectable line in the title or pause menu. */
@@ -111,6 +112,10 @@ typedef struct {
   bool set_sub;       /* true while the keybind sub menu is open */
   GameState set_return;
 
+  /* Inventory screen cursor: row over the block grid plus the hotbar row, and
+     the hotbar slot staged as the source of a swap (-1 when none is staged). */
+  int inv_row, inv_col, inv_top, inv_pick;
+
   char status[96];
   float status_time;
   bool want_quit;
@@ -139,6 +144,7 @@ void game_script_settings(Game *g);
 void game_script_settings_sub(Game *g);
 void game_script_settings_page(Game *g, int page);
 void game_script_loadw(Game *g);
+void game_script_inv(Game *g); /* open the inventory screen for headless shots */
 void game_script_nw_sides_max(Game *g);
 
 #endif /* FOX_GAME_H */
