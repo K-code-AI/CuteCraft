@@ -261,7 +261,7 @@ typedef struct Chunk {
  * lives on the World, not on the chunks, so an edit survives its chunk being
  * unloaded and re-generated later. */
 typedef struct {
-  uint32_t key; /* 0 = free slot, 0xFFFFFFFF = tombstone */
+  uint64_t key; /* 0 = free slot, UINT64_MAX = tombstone */
   uint8_t val;  /* block id */
 } DeltaSlot;
 

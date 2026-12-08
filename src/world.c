@@ -338,13 +338,23 @@ bool world_opaque_at(const World *w, int x, int y, int z) {
 
 /* --------------------------------------------------------------- change log */
 
-static uint32_t delta_key(int x, int y, int z, int sz, int sy) {
-  return (uint32_t)((x * sy + y) * sz + z) + 1u; /* 0 stays reserved for "empty" */
+/* The key packs x, y and z into one number. It has to be 64 bits: an
+ * experimental world is up to 10000 on a side, and (10000 * 80) * 10000 no
+ * longer fits in 32. 0 stays reserved for "empty slot". */
+static uint64_t delta_key(int x, int y, int z, int sz, int sy) {
+  return (uint64_t)x * ((uint64_t)sy * (uint64_t)sz) + (uint64_t)y * (uint64_t)sz +
+         (uint64_t)z + 1ull;
 }
 
 /* A tombstone keeps the probe chain of everything past an erased slot alive.
- * It is also the largest possible uint32, so no real key can ever equal it. */
-#define DELTA_TOMB 0xFFFFFFFFu
+ * It is also the largest possible uint64, so no real key can ever equal it. */
+#define DELTA_TOMB 0xFFFFFFFFFFFFFFFFull
+
+/* The hash folds both halves of the key together, so high x values in a wide
+ * world spread across the table instead of piling onto one bucket. */
+static uint32_t delta_hash(uint64_t k) {
+  return fox_hash_u32((uint32_t)k ^ (uint32_t)(k >> 32));
+}
 
 static bool deltas_grow(DeltaMap *d) {
   int cap = d->cap * 2;
@@ -353,9 +363,9 @@ static bool deltas_grow(DeltaMap *d) {
   if (!slots) return false;
   int mask = cap - 1;
   for (int i = 0; i < d->cap; ++i) {
-    uint32_t k = d->slots[i].key;
+    uint64_t k = d->slots[i].key;
     if (k == 0 || k == DELTA_TOMB) continue;
-    uint32_t h = fox_hash_u32(k) & (uint32_t)mask;
+    uint32_t h = delta_hash(k) & (uint32_t)mask;
     while (slots[h].key) h = (h + 1u) & (uint32_t)mask;
     slots[h] = d->slots[i];
   }
@@ -376,10 +386,10 @@ void world_deltas_reset(World *w) {
   w->deltas.slots = (DeltaSlot *)calloc((size_t)w->deltas.cap, sizeof(DeltaSlot));
 }
 
-static DeltaSlot *delta_slot(World *w, uint32_t k) {
+static DeltaSlot *delta_slot(World *w, uint64_t k) {
   DeltaMap *d = &w->deltas;
   if (!d->slots) return NULL; /* world_free left the map empty */
-  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
+  uint32_t h = delta_hash(k) & (uint32_t)d->mask;
   /* remember the first tombstone so a re-add can reuse it */
   DeltaSlot *hole = NULL;
   while (d->slots[h].key != 0 && d->slots[h].key != k) {
@@ -392,7 +402,7 @@ static DeltaSlot *delta_slot(World *w, uint32_t k) {
 bool world_deltas_put(World *w, int x, int y, int z, Block b) {
   DeltaMap *d = &w->deltas;
   if (!world_inb(w, x, y, z)) return false;
-  uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
+  uint64_t k = delta_key(x, y, z, w->spec->sz, w->height);
   DeltaSlot *s = delta_slot(w, k);
   if (s->key == k) {
     s->val = (uint8_t)b;
@@ -410,8 +420,8 @@ bool world_deltas_put(World *w, int x, int y, int z, Block b) {
 bool world_deltas_get(const World *w, int x, int y, int z, Block *out) {
   const DeltaMap *d = &w->deltas;
   if (!d->count) return false;
-  uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
-  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
+  uint64_t k = delta_key(x, y, z, w->spec->sz, w->height);
+  uint32_t h = delta_hash(k) & (uint32_t)d->mask;
   while (d->slots[h].key != 0) {
     /* a tombstone is not the end of the chain, keep walking past it */
     if (d->slots[h].key == k) {
@@ -426,8 +436,8 @@ bool world_deltas_get(const World *w, int x, int y, int z, Block *out) {
 void world_deltas_del(World *w, int x, int y, int z) {
   DeltaMap *d = &w->deltas;
   if (!d->count) return;
-  uint32_t k = delta_key(x, y, z, w->spec->sz, w->height);
-  uint32_t h = fox_hash_u32(k) & (uint32_t)d->mask;
+  uint64_t k = delta_key(x, y, z, w->spec->sz, w->height);
+  uint32_t h = delta_hash(k) & (uint32_t)d->mask;
   while (d->slots[h].key != 0) {
     if (d->slots[h].key == k) {
       d->slots[h].key = DELTA_TOMB;
@@ -449,11 +459,11 @@ void world_deltas_iter_start(const World *w, int *cursor) {
 bool world_deltas_next(const World *w, int *cursor, int *x, int *y, int *z, Block *b) {
   const DeltaMap *d = &w->deltas;
   while (*cursor < d->cap) {
-    uint32_t k = d->slots[*cursor].key;
+    uint64_t k = d->slots[*cursor].key;
     (*cursor)++;
     if (k == 0 || k == DELTA_TOMB) continue;
-    uint32_t v = k - 1u;
-    uint32_t sz = (uint32_t)w->spec->sz, sy = (uint32_t)w->height;
+    uint64_t v = k - 1ull;
+    uint64_t sz = (uint64_t)w->spec->sz, sy = (uint64_t)w->height;
     if (z) *z = (int)(v % sz);
     if (y) *y = (int)((v / sz) % sy);
     if (x) *x = (int)(v / (sz * sy));
