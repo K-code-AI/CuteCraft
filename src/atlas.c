@@ -189,121 +189,196 @@ static void paint_glass_c(T t, int r, int g, int b, int a) {
 
 /* Vegetation sprites: transparent background, alpha-tested at draw time.
  * One painter, twelve recipes, all cheap pixel loops. */
+/* One grass blade: a two-pixel stem that leans as it climbs, darker on the
+ * shaded side and lighter at the tip, so a tuft of them reads as volume
+ * rather than a scratch. */
+static void paint_blade(T t, int cx, int h, int lean, int r, int g, int b) {
+  for (int y = 0; y < h; ++y) {
+    int shade = (y * 20) / h; /* 0 at the base, ~20 near the tip */
+    int xx = cx + (y > h / 3 ? lean * (y - h / 3) / (h - h / 3) : 0);
+    tpx(t, xx, ATLAS_TILE - 1 - y, r - 14 + shade, g - 14 + shade, b - 10 + shade / 2, 255);
+    tpx(t, xx + 1, ATLAS_TILE - 1 - y, r - 30 + shade, g - 26 + shade, b - 22 + shade / 2, 255);
+  }
+  tpx(t, cx + lean, ATLAS_TILE - h, r + 26, g + 44, b + 18, 255); /* lit tip */
+}
+
+/* Centre pixel of vertical strip s of n across the tile: the mesher gives
+ * each blade one strip, so the motifs below must sit in the middle of theirs. */
+#define STRIP_C(s, n) ((int)(((s) + 0.5f) * ATLAS_TILE / (n) + 0.5f))
+
 static void paint_veg(T t, int kind) {
   tfill(t, 0, 0, 0, 0);
-  const int G1 = 78, G2 = 108, G3 = 52; /* dark, mid, light green */
   switch (kind) {
-  case 0: /* short grass */
-    for (int i = 0; i < 5; ++i) {
-      int x = 5 + i * 6, h = 7 + ((i * 7) % 5);
-      for (int y = ATLAS_TILE - 1; y > ATLAS_TILE - 1 - h; --y)
-        tpx(t, x + ((y & 1) ? 1 : 0), y, G1 + (i & 1) * 20, G2 + (i & 1) * 20, G3, 255);
+  case 0: { /* short grass: five blades, one per strip */
+    static const int pal[3][3] = {{70, 116, 48}, {88, 136, 56}, {56, 98, 42}};
+    for (int s = 0; s < 5; ++s) {
+      int h = 12 + ((s * 5) % 7);
+      paint_blade(t, STRIP_C(s, 5), h, (s & 1) ? 1 : -1,
+                  pal[s % 3][0], pal[s % 3][1], pal[s % 3][2]);
     }
-    break;
-  case 1: /* tall grass */
-    for (int i = 0; i < 6; ++i) {
-      int x = 4 + i * 5, h = 14 + ((i * 5) % 8);
-      for (int y = ATLAS_TILE - 1; y > ATLAS_TILE - 1 - h; --y) {
-        int lean = (y < ATLAS_TILE - 1 - h / 2) ? ((i & 1) ? 1 : -1) : 0;
-        tpx(t, fox_clampi(x + lean, 0, 31), y, G1, G2, G3, 255);
-      }
-    }
-    break;
-  case 2: /* fern: three fronds with leaflets */
-    for (int f = 0; f < 3; ++f) {
-      int x = 8 + f * 8;
-      for (int y = ATLAS_TILE - 1; y > 10; --y) {
-        tpx(t, x, y, G1, G2 + 10, G3, 255);
-        if ((y & 1) == 0) {
-          tpx(t, x - 1, y, G2, G2, G3, 255);
-          tpx(t, x + 1, y - 1, G2, G2, G3, 255);
-        }
-      }
-    }
-    break;
-  case 3: /* bush: three leaf clumps with a ragged edge */
-    for (int c = 0; c < 3; ++c) {
-      int cx = 8 + c * 8, cy = (c == 1) ? 16 : 22, r = 6;
-      for (int y = cy - r; y <= cy + r; ++y)
-        for (int x = cx - r; x <= cx + r; ++x) {
-          if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > r * r) continue;
-          if (fox_hashf(x, y, 3, 0x77u) < 0.18f) continue;
-          tpx(t, x, y, c & 1 ? G1 : G2, c & 1 ? G2 : 128, G3, 255);
-        }
-    }
-    break;
-  case 4:
-  case 5: { /* small flowers */
-    int pr = (kind == 4) ? 206 : 236, pg = (kind == 4) ? 44 : 196, pb = (kind == 4) ? 46 : 40;
-    for (int y = 18; y < 31; ++y) tpx(t, 16, y, 74, 130, 56, 255);
-    tpx(t, 14, 24, 74, 130, 56, 255);
-    tpx(t, 18, 22, 74, 130, 56, 255);
-    for (int dy = -2; dy <= 2; ++dy)
-      for (int dx = -2; dx <= 2; ++dx)
-        if (dx * dx + dy * dy <= 5) tpx(t, 16 + dx, 15 + dy, pr, pg, pb, 255);
-    tpx(t, 16, 15, 240, 200, 60, 255);
     break;
   }
-  case 6: { /* tall flower */
-    for (int y = 12; y < 31; ++y) tpx(t, 16, y, 74, 130, 56, 255);
-    tpx(t, 14, 20, 74, 130, 56, 255);
-    tpx(t, 15, 21, 74, 130, 56, 255);
-    tpx(t, 18, 24, 74, 130, 56, 255);
-    tpx(t, 17, 25, 74, 130, 56, 255);
-    for (int dy = -3; dy <= 3; ++dy)
-      for (int dx = -3; dx <= 3; ++dx) {
-        int d = dx * dx + dy * dy;
-        if (d > 9) continue;
-        tpx(t, 16 + dx, 9 + dy, d <= 2 ? 240 : 226, d <= 2 ? 200 : 78, d <= 2 ? 60 : 38, 255);
+  case 1: { /* tall grass: six taller blades with a stronger lean */
+    static const int pal[3][3] = {{74, 122, 50}, {96, 148, 62}, {58, 102, 44}};
+    for (int s = 0; s < 6; ++s) {
+      int h = 19 + ((s * 7) % 9);
+      paint_blade(t, STRIP_C(s, 6), h, (s & 1) ? 2 : -2,
+                  pal[s % 3][0], pal[s % 3][1], pal[s % 3][2]);
+    }
+    break;
+  }
+  case 2: { /* fern: three fronds with paired leaflets, kept inside the tile */
+    static const int fx[3] = {7, 16, 25};
+    for (int f = 0; f < 3; ++f) {
+      int cx = fx[f], h = 26 - f * 3;
+      for (int y = 0; y < h; ++y) {
+        int py = ATLAS_TILE - 1 - y;
+        tpx(t, cx, py, 64, 104, 48, 255); /* stem */
+        if (y > 2 && y < h - 3 && (y & 1)) {
+          int w = 1 + (y < h / 2 ? y / 4 : (h - y) / 4);
+          if (w > 4) w = 4;
+          tpx(t, cx - w, py, 88, 136, 56, 255);
+          tpx(t, cx + w, py, 88, 136, 56, 255);
+          if (y < h / 2) { /* second, shorter pair of leaflets */
+            tpx(t, cx - 1, py, 72, 116, 50, 255);
+            tpx(t, cx + 1, py, 72, 116, 50, 255);
+          }
+        }
       }
+      tpx(t, cx, ATLAS_TILE - h, 126, 176, 84, 255); /* lit tip */
+    }
+    break;
+  }
+  case 3: { /* bush: three round leaf clumps, ragged and two-toned */
+    static const int cx3[3] = {7, 16, 25};
+    for (int c = 0; c < 3; ++c) {
+      int cx = cx3[c];
+      for (int y = 8; y < 31; ++y)
+        for (int x = cx - 7; x <= cx + 7; ++x) {
+          int dx = x - cx, dy = y - 19;
+          if (dx * dx * 100 + dy * dy * 49 > 4900) continue;
+          if (fox_hashf(x, y, c, 0x77u) < 0.14f) continue;
+          int top = y < 14;
+          tpx(t, x, y, top ? 126 : 56, top ? 176 : 98, top ? 84 : 42, 255);
+        }
+    }
+    break;
+  }
+  case 4:
+  case 5: { /* small flowers: stemmed blossom with petal bulges */
+    int pr = (kind == 4) ? 202 : 232, pg = (kind == 4) ? 46 : 186, pb = (kind == 4) ? 48 : 44;
+    int cr = (kind == 4) ? 240 : 120, cg = (kind == 4) ? 198 : 82, cb = (kind == 4) ? 64 : 30;
+    for (int y = 16; y < 31; ++y) {
+      tpx(t, 15, y, 66, 118, 50, 255);
+      tpx(t, 16, y, 84, 140, 60, 255);
+    }
+    tpx(t, 13, 24, 74, 130, 56, 255);
+    tpx(t, 14, 23, 92, 150, 66, 255); /* left leaf */
+    tpx(t, 18, 20, 74, 130, 56, 255);
+    tpx(t, 17, 19, 92, 150, 66, 255); /* right leaf */
+    for (int dy = -6; dy <= 6; ++dy)
+      for (int dx = -6; dx <= 6; ++dx) {
+        int d = dx * dx + dy * dy;
+        if (d > 36) continue;
+        if (d > 28 && ((dx + dy) & 1)) continue; /* ragged petal edge */
+        int core = d <= 4;
+        int j = jitter(dx, dy, t.tile, 10);
+        tpx(t, 16 + dx, 12 + dy, core ? cr : pr + j, core ? cg : pg + j, core ? cb : pb + j, 255);
+      }
+    break;
+  }
+  case 6: { /* tall flower: a bud spike on a long stem */
+    for (int y = 8; y < 31; ++y) {
+      tpx(t, 15, y, 66, 118, 50, 255);
+      tpx(t, 16, y, 84, 140, 60, 255);
+    }
+    tpx(t, 13, 22, 74, 130, 56, 255);
+    tpx(t, 14, 21, 92, 150, 66, 255);
+    tpx(t, 18, 17, 74, 130, 56, 255);
+    tpx(t, 17, 16, 92, 150, 66, 255);
+    for (int k = 0; k < 6; ++k) { /* overlapping bud scales */
+      int y = 8 + k, w = (k < 3) ? k + 1 : 6 - k;
+      for (int x = 16 - w; x <= 16 + w; ++x) {
+        int j = jitter(x, y, t.tile, 12);
+        tpx(t, x, y, 214 + j, 84 + j, 40 + j / 2, 255);
+        tpx(t, x, y + 1, 178 + j, 62 + j, 32 + j / 2, 255);
+      }
+    }
+    tpx(t, 16, 6, 240, 150, 70, 255);
+    tpx(t, 15, 7, 236, 130, 60, 255);
+    tpx(t, 17, 7, 236, 130, 60, 255);
     break;
   }
   case 7:
-  case 8: { /* mushrooms */
-    int cr = (kind == 7) ? 196 : 146, cg = (kind == 7) ? 48 : 108, cb = (kind == 7) ? 46 : 72;
-    for (int y = 12; y <= 17; ++y) {
-      int w = 3 + (y - 12);
-      for (int x = 16 - w; x <= 16 + w; ++x)
-        if (x >= 0 && x < ATLAS_TILE) tpx(t, x, y, cr, cg, cb, 255);
+  case 8: { /* mushrooms: domed cap with spots on a thick stem */
+    int cr = (kind == 7) ? 190 : 142, cg = (kind == 7) ? 50 : 104, cb = (kind == 7) ? 48 : 70;
+    static const int hw[9] = {2, 4, 6, 7, 8, 8, 7, 6, 3}; /* cap rows, top down */
+    for (int k = 0; k < 9; ++k) {
+      int y = 14 + k, w = hw[k];
+      for (int x = 16 - w; x <= 16 + w; ++x) {
+        int j = jitter(x, y, t.tile, 10);
+        int under = y >= 21;
+        tpx(t, x, y, under ? cr - 40 + j : cr + j, under ? cg - 12 + j : cg + j,
+            under ? cb - 10 + j : cb + j, 255);
+      }
     }
-    tpx(t, 11, 14, 240, 236, 228, 255);
-    tpx(t, 19, 15, 240, 236, 228, 255);
-    tpx(t, 16, 12, 240, 236, 228, 255);
-    for (int y = 18; y <= 26; ++y) {
-      tpx(t, 15, y, 224, 214, 196, 255);
-      tpx(t, 16, y, 208, 198, 180, 255);
+    tpx(t, 12, 18, 240, 236, 228, 255);
+    tpx(t, 20, 17, 240, 236, 228, 255);
+    tpx(t, 16, 16, 240, 236, 228, 255); /* spots */
+    for (int y = 23; y < 31; ++y) {
+      tpx(t, 15, y, 222, 212, 194, 255);
+      tpx(t, 16, y, 198, 188, 170, 255);
     }
     break;
   }
-  case 9: /* sapling: a stick with three clumps */
-    for (int y = 20; y < 31; ++y) tpx(t, 16, y, 108, 76, 46, 255);
+  case 9: { /* sapling: thin trunk with three leaf clumps */
+    for (int y = 18; y < 31; ++y) {
+      tpx(t, 15, y, 96, 66, 40, 255);
+      tpx(t, 16, y, 116, 82, 50, 255);
+    }
+    static const int cl[3][2] = {{10, 14}, {22, 16}, {16, 9}};
     for (int c = 0; c < 3; ++c) {
-      int cx = 10 + c * 6, cy = (c == 1) ? 13 : 17, r = 4;
-      for (int y = cy - r; y <= cy + r; ++y)
-        for (int x = cx - r; x <= cx + r; ++x)
-          if ((x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r)
-            tpx(t, x, y, G1 + 10, G2 + 10, G3, 255);
+      int cx = cl[c][0], cy = cl[c][1];
+      for (int y = cy - 4; y <= cy + 4; ++y)
+        for (int x = cx - 4; x <= cx + 4; ++x) {
+          if ((x - cx) * (x - cx) + (y - cy) * (y - cy) > 16) continue;
+          if (fox_hashf(x, y, c, 0x31u) < 0.12f) continue;
+          int top = y <= cy - 2;
+          tpx(t, x, y, top ? 126 : 72, top ? 176 : 120, top ? 84 : 52, 255);
+        }
     }
     break;
+  }
   case 10: /* vine: hanging strands with side leaves */
     for (int s = 0; s < 3; ++s) {
       int x = 7 + s * 8;
       for (int y = 0; y < ATLAS_TILE; ++y) {
         int xx = x + ((y / 4) & 1);
-        tpx(t, xx, y, G1, G2, G3, 255);
-        if ((y & 3) == 1) tpx(t, fox_clampi(xx + ((s & 1) ? 1 : -1), 0, 31), y, G2, 128, G3, 255);
+        tpx(t, xx, y, 64, 104, 48, 255);
+        if ((y & 3) == 1)
+          tpx(t, fox_clampi(xx + ((s & 1) ? 1 : -1), 0, 31), y, 88, 148, 56, 255);
       }
     }
     break;
-  case 11: /* flower pot: filled clay so the box walls read as one pot */
+  case 11: { /* flower pot: rim, soil and a shaded clay body */
     for (int y = 0; y < ATLAS_TILE; ++y)
       for (int x = 0; x < ATLAS_TILE; ++x) {
         int j = jitter(x, y, t.tile, 10);
-        int shade = (y > 26) ? -26 : 0; /* damp foot ring */
-        tpx(t, x, y, 172 + j + shade, 96 + j + shade, 60 + j / 2 + shade, 255);
+        int r = 172, g = 96, b = 60;
+        if (y < 3) { r += 26; g += 16; b += 10; } /* lit rim */
+        else if (y < 6) { r -= 90; g -= 60; b -= 30; } /* soil in the mouth */
+        else if (y > 27) { r -= 26; g -= 16; b -= 10; } /* damp foot ring */
+        if ((y % 6) == 0 && y >= 7) { r -= 14; g -= 10; b -= 6; } /* wheel rings */
+        if (x < 2) { r += 18; g += 12; b += 8; } /* light from the left */
+        else if (x > 29) { r -= 20; g -= 12; b -= 8; }
+        tpx(t, x, y, r + j, g + j, b + j / 2, 255);
       }
-    for (int x = 0; x < ATLAS_TILE; ++x) tpx(t, x, 0, 148, 82, 50, 255); /* rim line */
+    for (int x = 3; x < 29; ++x) { /* soil clods under the rim line */
+      if (fox_hashf(x, 5, 0, 0x51u) < 0.4f)
+        tpx(t, x, 5, 70 + (int)(fox_hashf(x, 9, 0, 0x52u) * 30), 48, 30, 255);
+    }
     break;
+  }
   }
 }
 

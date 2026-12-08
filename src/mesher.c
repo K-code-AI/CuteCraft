@@ -1,7 +1,9 @@
 #include <stdio.h>
 #include "mesher.h"
 #include "atlas.h"
+#include "util.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -124,62 +126,58 @@ typedef struct {
   uint8_t su[4], sv[4];
 } Quad;
 
-static bool push_quad(MeshList *dst, int lx, int y, int lz, const Quad *q, int tile, float shade) {
+/* One quad in cell-local space with per-corner tile coordinates. The
+ * sub-rectangle (su0..sv1, fractions of the tile image) says where inside
+ * the tile the 0/1 corner selectors land; the plain wrappers below use the
+ * whole tile. */
+static bool push_quad_rect(MeshList *dst, int lx, int y, int lz, const Quad *q, int tile,
+                           float shade, float su0, float su1, float sv0, float sv1,
+                           bool two_sided) {
   int base = dst->vcount;
-  list_reserve(dst, 4, 6);
-  if (dst->vcount + 4 > dst->vcap || dst->icount + 6 > dst->icap) return false;
+  int nidx = two_sided ? 12 : 6;
+  list_reserve(dst, 4, nidx);
+  if (dst->vcount + 4 > dst->vcap || dst->icount + nidx > dst->icap) return false;
   float u0, v0, u1, v1;
   atlas_tile_uv(tile, &u0, &v0, &u1, &v1);
+  float ru0 = u0 + (u1 - u0) * su0, ru1 = u0 + (u1 - u0) * su1;
+  float rv0 = v0 + (v1 - v0) * sv0, rv1 = v0 + (v1 - v0) * sv1;
   for (int k = 0; k < 4; ++k) {
     MeshVertex *mv = &dst->v[base + k];
     mv->x = (float)lx + q->x[k];
     mv->y = (float)y + q->y[k];
     mv->z = (float)lz + q->z[k];
-    mv->u = q->su[k] ? u1 : u0;
-    mv->v = q->sv[k] ? v1 : v0;
+    mv->u = q->su[k] ? ru1 : ru0;
+    mv->v = q->sv[k] ? rv1 : rv0;
     mv->shade = shade;
   }
   dst->vcount = base + 4;
-  dst->i[dst->icount++] = (uint32_t)base;
-  dst->i[dst->icount++] = (uint32_t)(base + 1);
-  dst->i[dst->icount++] = (uint32_t)(base + 2);
-  dst->i[dst->icount++] = (uint32_t)base;
-  dst->i[dst->icount++] = (uint32_t)(base + 2);
-  dst->i[dst->icount++] = (uint32_t)(base + 3);
+  uint32_t b = (uint32_t)base;
+  dst->i[dst->icount++] = b;
+  dst->i[dst->icount++] = b + 1;
+  dst->i[dst->icount++] = b + 2;
+  dst->i[dst->icount++] = b;
+  dst->i[dst->icount++] = b + 2;
+  dst->i[dst->icount++] = b + 3;
+  if (two_sided) {
+    dst->i[dst->icount++] = b;
+    dst->i[dst->icount++] = b + 2;
+    dst->i[dst->icount++] = b + 1;
+    dst->i[dst->icount++] = b;
+    dst->i[dst->icount++] = b + 3;
+    dst->i[dst->icount++] = b + 2;
+  }
   return true;
+}
+
+static bool push_quad(MeshList *dst, int lx, int y, int lz, const Quad *q, int tile,
+                      float shade) {
+  return push_quad_rect(dst, lx, y, lz, q, tile, shade, 0.0f, 1.0f, 0.0f, 1.0f, false);
 }
 
 /* Both windings of one quad: crossed plants must show from either side. */
 static bool push_quad_ds(MeshList *dst, int lx, int y, int lz, const Quad *q, int tile,
                          float shade) {
-  int base = dst->vcount;
-  list_reserve(dst, 4, 12);
-  if (dst->vcount + 4 > dst->vcap || dst->icount + 12 > dst->icap) return false;
-  float u0, v0, u1, v1;
-  atlas_tile_uv(tile, &u0, &v0, &u1, &v1);
-  for (int k = 0; k < 4; ++k) {
-    MeshVertex *mv = &dst->v[base + k];
-    mv->x = (float)lx + q->x[k];
-    mv->y = (float)y + q->y[k];
-    mv->z = (float)lz + q->z[k];
-    mv->u = q->su[k] ? u1 : u0;
-    mv->v = q->sv[k] ? v1 : v0;
-    mv->shade = shade;
-  }
-  dst->vcount = base + 4;
-  dst->i[dst->icount++] = (uint32_t)base;
-  dst->i[dst->icount++] = (uint32_t)(base + 1);
-  dst->i[dst->icount++] = (uint32_t)(base + 2);
-  dst->i[dst->icount++] = (uint32_t)base;
-  dst->i[dst->icount++] = (uint32_t)(base + 2);
-  dst->i[dst->icount++] = (uint32_t)(base + 3);
-  dst->i[dst->icount++] = (uint32_t)base;
-  dst->i[dst->icount++] = (uint32_t)(base + 2);
-  dst->i[dst->icount++] = (uint32_t)(base + 1);
-  dst->i[dst->icount++] = (uint32_t)base;
-  dst->i[dst->icount++] = (uint32_t)(base + 3);
-  dst->i[dst->icount++] = (uint32_t)(base + 2);
-  return true;
+  return push_quad_rect(dst, lx, y, lz, q, tile, shade, 0.0f, 1.0f, 0.0f, 1.0f, true);
 }
 
 /* A quad on one face of an axis-aligned box given as {x0,x1,y0,y1,z0,z1} in
@@ -245,23 +243,64 @@ static bool mesh_slab(const World *w, MeshList *dst, int wx, int y, int wz, int 
   return ok;
 }
 
-static bool mesh_cross(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
-                       Block self) {
+/* Plant tufts: every blade is one thin double-sided quad standing at its
+ * own spot, yaw and height inside the cell and sampling its own vertical
+ * strip of the plant tile, so a plant reads as a clump with depth instead
+ * of a flat X. The layout varies with the cell coordinates, so a field is
+ * not a row of identical stamps and nothing extra is stored. */
+typedef struct {
+  int strips; /* vertical strips of the tile, one plant motif each */
+  int blades; /* quads emitted per cell */
+  float h;    /* blade height as a fraction of the cell */
+  float w;    /* blade width in cells */
+} TuftSpec;
+
+static TuftSpec tuft_spec(int tile) {
+  switch (tile) {
+  case TL_V_GRASS: return (TuftSpec){5, 7, 0.62f, 0.18f};
+  case TL_V_TALL_GRASS: return (TuftSpec){6, 9, 0.88f, 0.17f};
+  case TL_V_FERN: return (TuftSpec){1, 5, 0.62f, 0.48f};
+  case TL_V_BUSH: return (TuftSpec){1, 5, 0.60f, 0.50f};
+  case TL_V_FLOWER_RED:
+  case TL_V_FLOWER_YELLOW: return (TuftSpec){1, 2, 0.70f, 0.40f};
+  case TL_V_TALL_FLOWER: return (TuftSpec){1, 2, 0.94f, 0.34f};
+  case TL_V_MUSHROOM_RED:
+  case TL_V_MUSHROOM_BROWN: return (TuftSpec){1, 4, 0.42f, 0.34f};
+  case TL_V_SAPLING: return (TuftSpec){1, 2, 0.82f, 0.46f};
+  default: return (TuftSpec){1, 2, 0.70f, 0.30f};
+  }
+}
+
+static bool mesh_tuft(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
   const BlockInfo *bi = &k_blocks[self];
   (void)w;
   int t = bi->tile[FACE_YP];
   float shade = lit(bi, 0.92f);
-  const uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {1, 1, 0, 0};
-  float x[4] = {0.1f, 0.9f, 0.9f, 0.1f};
-  float z[4] = {0.1f, 0.1f, 0.9f, 0.9f};
-  float ys[4] = {0, 0, 1, 1};
-  Quad q;
-  set_quad(&q, x, ys, z, su, sv);
-  bool ok = push_quad_ds(dst, lx, y, lz, &q, t, shade);
-  float x2[4] = {0.9f, 0.1f, 0.1f, 0.9f};
-  float z2[4] = {0.1f, 0.9f, 0.9f, 0.1f};
-  set_quad(&q, x2, ys, z2, su, sv);
-  ok &= push_quad_ds(dst, lx, y, lz, &q, t, shade);
+  TuftSpec sp = tuft_spec(t);
+  int off = (int)(fox_hashf(wx, 7, wz, 17u) * 1000.0f);
+  bool ok = true;
+  for (int i = 0; i < sp.blades; ++i) {
+    float h1 = fox_hashf(wx, i, wz, 101u);
+    float h2 = fox_hashf(wz, i + 1, wx, 202u);
+    float h3 = fox_hashf(wx + 3 * i, y + 5, wz + 7 * i, 303u);
+    float yaw = h1 * 6.2831853f + i * 2.3999632f; /* jittered golden-angle spread */
+    float rad = 0.05f + 0.17f * h2;
+    float cx = 0.5f + rad * cosf(yaw), cz = 0.5f + rad * sinf(yaw);
+    float bh = sp.h * (0.72f + 0.5f * h3);
+    float hw = sp.w * 0.5f;
+    float dx = cosf(yaw) * hw, dz = sinf(yaw) * hw;
+    float lean_x = 0.12f * (h2 - 0.5f), lean_z = 0.12f * (h1 - 0.5f);
+    float x[4] = {cx - dx, cx + dx, cx + dx + lean_x, cx - dx + lean_x};
+    float z[4] = {cz - dz, cz + dz, cz + dz + lean_z, cz - dz + lean_z};
+    float ys[4] = {0, 0, bh, bh};
+    uint8_t su[4] = {0, 1, 1, 0}, sv[4] = {1, 1, 0, 0};
+    Quad q;
+    set_quad(&q, x, ys, z, su, sv);
+    int strip = (off + i) % sp.strips;
+    float s0 = (float)strip / sp.strips, s1 = (float)(strip + 1) / sp.strips;
+    ok &= push_quad_rect(dst, lx, y, lz, &q, t, shade, s0, s1, 0.0f, 1.0f, true);
+  }
   return ok;
 }
 
@@ -713,6 +752,7 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
   int ox = cx * CHUNK_XZ, oz = cz * CHUNK_XZ;
   int height = w->height;
 
+
   for (int y = 0; y < height; ++y) {
     for (int lz = 0; lz < CHUNK_XZ; ++lz) {
       for (int lx = 0; lx < CHUNK_XZ; ++lx) {
@@ -730,7 +770,7 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
             ok = mesh_slab(w, dst, wx, y, wz, lx, lz, self);
             break;
           case SHAPE_CROSS:
-            ok = mesh_cross(w, dst, wx, y, wz, lx, lz, self);
+            ok = mesh_tuft(w, dst, wx, y, wz, lx, lz, self);
             break;
           case SHAPE_PANE:
             ok = mesh_pane(w, dst, wx, y, wz, lx, lz, self);
