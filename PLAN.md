@@ -186,3 +186,46 @@ EmuELEC 4.7 ships no compiler and a read-only system image, so the port is produ
 - `tools/build-device.sh` compiles for `aarch64-linux-gnu`, generates the stubs from the symbols the objects actually reference, and assembles the `roms/ports/cutecraft/` folder; `tools/install-port.sh` copies it to a mounted SD card or pushes it over ssh. The stubs are link-time only and are never shipped.
 
 What that leaves unproven is hardware itself: the stub SONAMEs, `SDL_VIDEODRIVER` and the gamepad mapping are EmuELEC conventions rather than measurements, so the first boot is a checklist, not a formality — see `docs/PORT-R36S.md`.
+
+## 14. Block library and inventory expansion (in progress)
+
+A creative-mode rebuild requested after the animal roster: a 10-slot hotbar fed by a
+full inventory, and a block library large enough to need it. Work proceeds in the
+priority order below, one commit per feature; this list is the source of truth for
+what is done and what is left.
+
+Decisions taken for this workstream:
+
+- **Lighting is decorative.** Torches, lanterns and lamps draw at full brightness from
+  the baked vertex light (the mesher already bakes AO per vertex, so emit is just a
+  higher light value) and cast no dynamic light. No light propagation, no shader change.
+- **Furniture is deferred.** Tables, chairs, sofas, beds, cabinets, counters and shelves
+  are not in this round. When they return they will be single-voxel prop rigs drawn by
+  the animal box-rig renderer, solid or walk-through per definition; a bed may span two
+  voxels then. Not forgotten, just sequenced after the building set.
+- **Shapes are real geometry where it reads.** `CROSS` (plants), `SLAB` (bottom half),
+  `PANE` (thin glass panel), `STAIR` (three-quarter step) and `FENCE` (post and rails)
+  get mesher geometry; orientation for panes and stairs is derived from neighbouring
+  blocks at mesh time so no orientation bit has to be stored in the voxel or the save.
+  Pillars, columns, walls and roof blocks are full cubes with their own painted tiles.
+- **The block table stays the single source of truth.** `BlockInfo` grows `category`,
+  `shape`, `blend` (transparent pass), `emit` (self-lit) and `place_on` (ground rule);
+  the inventory, categories and search populate themselves from the table, so adding a
+  block never touches UI code.
+
+Phases:
+
+1. [x] plan written (this section)
+2. [ ] 10-slot hotbar: keys 1-0, wheel scroll, always visible, saves migrate
+3. [ ] block groundwork: `BlockInfo` fields + mesher shapes + blend pass + emit + collision
+4. [ ] inventory screen: keybind I / X, auto-populated, assign and rearrange hotbar slots
+5. [ ] categories and search inside the inventory
+6. [ ] white, black, light gray, dark gray blocks and concrete
+7. [ ] six wood types: oak, birch, spruce, jungle, acacia, dark oak (log, planks, slab, stair, fence)
+8. [ ] glass: clear, panes, white and black stained, colour variations
+9. [ ] vegetation: short/tall grass, small/tall flowers, ferns, bushes, mushrooms, small plants, vines, leaf blocks, flower pots — non-solid, placed on ground
+10. [ ] materials: sandstone, red sandstone, terracotta, concrete, marble, polished stone, mossy stone, mossy bricks, cracked stone bricks, snow, clay
+11. [ ] shapes and architecture: stairs, half slabs, stone walls, fences, fence gates, pillars, columns, roof blocks
+12. [ ] lighting and decoration: torches, lanterns, hanging lanterns, candles, street lamps, decorative lights, carpets, paintings, bookshelves
+13. [ ] block picker: middle mouse / L2 copies the aimed block into the selected slot
+14. [ ] docs, README and `make check` green
