@@ -38,7 +38,7 @@ cutecraft/
     gl.c/.h        EGL context, shader compile/link, small VBO/buffer helpers
     mat.c/.h       vec3 / mat4 / frustum planes (header-friendly, no deps)
     input.c/.h     SDL gamepad mapping, dead zones, edge detection, key fallbacks
-    atlas.c        procedural 256×256 block/creature atlas (RGBA or RGB565)
+    atlas.c        procedural 512×512 block/creature atlas (RGBA)
     font.c         procedural 5×7 bitmap font atlas, text-to-quad builder
     world.c/.h     block IDs, chunk storage (lazy uint8 arrays), get/set, dirty flags
     worldgen.c     noise heightmap, soil/stone layers, trees, rock outcrops
@@ -78,7 +78,7 @@ cutecraft/
 All twelve colours of the artist's wheel ship, not one per family: the hotbar is nine
 natural blocks plus the whole wheel, in wheel order.
 
-Tiles are painted by 20-line C routines with a seeded hash-noise — pixel-art look, no mipmaps (cheapest and correct at this scale). They live in an 8×8 grid of 32px slots inside one 256×256 RGBA atlas: the block faces above, the twelve colour blocks, the fox and animal pelts, sky gradients, sun, moon and stars. Text draws from a second, separate 128×64 RGBA texture holding the 5×7 font as white pixels with alpha coverage.
+Tiles are painted by 20-line C routines with a seeded hash-noise — pixel-art look, no mipmaps (cheapest and correct at this scale). They live in a 16×16 grid of 32px slots inside one 512×512 RGBA atlas: the block faces above, the colour wheel with its grey family and concrete, the fox and animal pelts, sky gradients, sun, moon and stars. Text draws from a second, separate 128×64 RGBA texture holding the 5×7 font as white pixels with alpha coverage.
 
 So **two textures and one shader program** serve the whole frame. Terrain sampling uses NEAREST; the sky pass briefly switches the same atlas to LINEAR so its 32px gradient ramps smoothly instead of banding, then switches back before the chunks draw.
 
@@ -220,7 +220,7 @@ Phases:
 3. [x] block groundwork: `BlockInfo` fields + mesher shapes + blend pass + emit + collision
 4. [x] inventory screen: keybind I / X, auto-populated, assign and rearrange hotbar slots
 5. [x] categories and search inside the inventory
-6. [ ] white, black, light gray, dark gray blocks and concrete
+6. [x] white, black, light gray, dark gray blocks and concrete
 7. [ ] six wood types: oak, birch, spruce, jungle, acacia, dark oak (log, planks, slab, stair, fence)
 8. [ ] glass: clear, panes, white and black stained, colour variations
 9. [ ] vegetation: short/tall grass, small/tall flowers, ferns, bushes, mushrooms, small plants, vines, leaf blocks, flower pots — non-solid, placed on ground

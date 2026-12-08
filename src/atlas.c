@@ -72,6 +72,14 @@ static void paint_color(T t, int r, int g, int b) {
   speckles(t, 14, r + 18, g + 18, b + 18, 2, 3);
 }
 
+/* Concrete: matte and even - a fine grain and a few flecks, no brick seams,
+   so it reads as a cast material next to the painted colour blocks. */
+static void paint_concrete(T t, int r, int g, int b) {
+  tgrain(t, r, g, b, 6);
+  speckles(t, 6, r - 14, g - 14, b - 14, 2, 7);
+  speckles(t, 4, r + 12, g + 12, b + 12, 1, 11);
+}
+
 static void paint_grass_top(T t) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
@@ -331,6 +339,14 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_SAND; paint_sand(t);
   t.tile = TL_WATER; paint_water(t);
   t.tile = TL_WHITE; tfill(t, 255, 255, 255, 255);
+  t.tile = TL_BLK_WHITE; paint_color(t, 238, 238, 240);
+  t.tile = TL_BLK_BLACK; paint_color(t, 30, 30, 34);
+  t.tile = TL_BLK_LGRAY; paint_color(t, 152, 152, 156);
+  t.tile = TL_BLK_DGRAY; paint_color(t, 80, 80, 84);
+  t.tile = TL_CONC_WHITE; paint_concrete(t, 226, 226, 228);
+  t.tile = TL_CONC_BLACK; paint_concrete(t, 42, 42, 46);
+  t.tile = TL_CONC_LGRAY; paint_concrete(t, 168, 168, 172);
+  t.tile = TL_CONC_DGRAY; paint_concrete(t, 92, 92, 96);
   t.tile = TL_FUR_ORANGE; paint_fur(t, 214, 118, 46, 7);
   t.tile = TL_FUR_CREAM; paint_fur(t, 240, 228, 206, 9);
   t.tile = TL_FUR_DARK; paint_fur(t, 62, 48, 44, 6);

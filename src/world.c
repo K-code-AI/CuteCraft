@@ -37,6 +37,14 @@ const BlockInfo k_blocks[BLK_COUNT] = {
     [BLK_SLATE] = {"SLATE", ALL6(TL_SLATE), 1, 1, 0, 0, CAT_STONE},
     [BLK_SAND] = {"SAND", ALL6(TL_SAND), 1, 1, 0, 0},
     [BLK_WATER] = {"WATER", ALL6(TL_WATER), 0, 0, 0, 1},
+    [BLK_WHITE] = {"WHITE", ALL6(TL_BLK_WHITE), 1, 1, 0, 0, CAT_COLOR},
+    [BLK_BLACK] = {"BLACK", ALL6(TL_BLK_BLACK), 1, 1, 0, 0, CAT_COLOR},
+    [BLK_LGRAY] = {"LIGHT GRAY", ALL6(TL_BLK_LGRAY), 1, 1, 0, 0, CAT_COLOR},
+    [BLK_DGRAY] = {"DARK GRAY", ALL6(TL_BLK_DGRAY), 1, 1, 0, 0, CAT_COLOR},
+    [BLK_CONC_WHITE] = {"WHITE CONCRETE", ALL6(TL_CONC_WHITE), 1, 1, 0, 0, CAT_STONE},
+    [BLK_CONC_BLACK] = {"BLACK CONCRETE", ALL6(TL_CONC_BLACK), 1, 1, 0, 0, CAT_STONE},
+    [BLK_CONC_LGRAY] = {"LIGHT GRAY CONCRETE", ALL6(TL_CONC_LGRAY), 1, 1, 0, 0, CAT_STONE},
+    [BLK_CONC_DGRAY] = {"DARK GRAY CONCRETE", ALL6(TL_CONC_DGRAY), 1, 1, 0, 0, CAT_STONE},
 };
 
 /* ------------------------------------------------------------------ storage */

@@ -1,7 +1,7 @@
 /* CuteCraft - the single procedural texture atlas.
  *
  * Everything the game draws lives in two textures built once at boot:
- *   atlas  256x256  - 8x8 grid of 32px tiles: block faces, pelts, sky, swatches
+ *   atlas  512x512  - 16x16 grid of 32px tiles: block faces, pelts, sky, swatches
  *   font   128x64  - 6x8 cells for ASCII 32..127
  * No asset files, no loading, nothing uploaded per frame.
  */
@@ -11,9 +11,9 @@
 #include <GLES2/gl2.h>
 #include <stdint.h>
 
-#define ATLAS_PX 256
+#define ATLAS_PX 512
 #define ATLAS_TILE 32
-#define ATLAS_GRID 8 /* ATLAS_PX / ATLAS_TILE */
+#define ATLAS_GRID (ATLAS_PX / ATLAS_TILE)
 
 typedef enum {
   /* The artist's colour wheel, all twelve of it: three primaries, three
@@ -76,6 +76,15 @@ typedef enum {
   TL_AXO_PINK,
   TL_FREE_1,
   TL_FREE_2,
+  /* the grey family and its concrete, phase 5 */
+  TL_BLK_WHITE,
+  TL_BLK_BLACK,
+  TL_BLK_LGRAY,
+  TL_BLK_DGRAY,
+  TL_CONC_WHITE,
+  TL_CONC_BLACK,
+  TL_CONC_LGRAY,
+  TL_CONC_DGRAY,
   TL_TILE_COUNT
 } AtlasTile;
 
