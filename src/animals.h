@@ -15,7 +15,15 @@
 #include "util.h"
 #include "world.h"
 
-typedef enum { ASTATE_IDLE = 0, ASTATE_WALK, ASTATE_GRAZE, ASTATE_FLEE, ASTATE_COUNT } AnimalState;
+typedef enum {
+  ASTATE_IDLE = 0,
+  ASTATE_WALK,
+  ASTATE_GRAZE,
+  ASTATE_FLEE,
+  ASTATE_FLY,  /* birds only: airborne, climbing toward fly_y */
+  ASTATE_LAND, /* birds only: coming down onto ground or water */
+  ASTATE_COUNT
+} AnimalState;
 
 typedef struct {
   bool active;
@@ -34,6 +42,7 @@ typedef struct {
   float state_t;   /* seconds left in the current state */
   float heading;   /* where the wander wants to go, radians */
   float scale;     /* per-animal size wobble */
+  float fly_y;     /* birds: altitude the current flight is climbing toward */
   uint32_t salt;   /* keeps each animal's dice rolls its own */
 } Animal;
 

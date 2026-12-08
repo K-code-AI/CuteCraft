@@ -119,6 +119,65 @@ static int stand_top_below(const World *w, int x, int z, int from_y) {
   return -1;
 }
 
+/* ------------------------------------------------------------------- birds */
+
+static bool is_bird(Species s) { return s == SPECIES_DUCK || s == SPECIES_EAGLE; }
+
+static float bird_alt(Species s) { return s == SPECIES_EAGLE ? 5.0f : 2.5f; }
+static float bird_fly_speed(Species s) { return s == SPECIES_EAGLE ? 6.5f : 4.5f; }
+static float bird_flight_time(Species s) { return s == SPECIES_EAGLE ? 3.5f : 2.2f; }
+
+/* Airborne: cruise at the flight altitude, climb over anything in the nose,
+ * and hand over to the landing state when the flight timer runs out. */
+static void bird_fly(Animal *a, const World *w, float dt) {
+  a->state_t -= dt;
+  a->yaw = wrap_yaw(a->yaw + wrap_yaw(a->heading - a->yaw) * fox_minf(1.0f, dt * 3.0f));
+  float spd = bird_fly_speed(a->species);
+  float nx = a->pos.x - sinf(a->yaw) * spd * dt;
+  float nz = a->pos.z - cosf(a->yaw) * spd * dt;
+  if (nx > 1.5f && nx < w->spec->sx - 1.5f && nz > 1.5f && nz < w->spec->sz - 1.5f) {
+    a->pos.x = nx;
+    a->pos.z = nz;
+  } else {
+    a->heading += 2.0f; /* the world edge is in the way: swing around */
+  }
+  float target = a->fly_y;
+  if (world_solid_at(w, (int)floorf(a->pos.x), (int)floorf(a->pos.y + 0.4f), (int)floorf(a->pos.z)))
+    target = a->pos.y + 1.5f; /* a hill in the way: climb over it */
+  a->pos.y += fox_clampf(target - a->pos.y, -3.0f * dt, 3.0f * dt);
+  a->phase += dt * 9.0f; /* the flap term in the bird rigs reads this */
+  a->speed01 = 1.0f;
+  a->head_pitch = 0.0f;
+  if (a->state_t <= 0.0f) a->state = ASTATE_LAND;
+}
+
+/* Coming down: sink until the feet meet dry ground, or the water surface for
+ * a duck that finds a lake under it. */
+static void bird_land(Animal *a, const World *w, float dt) {
+  a->pos.y -= 4.0f * dt;
+  int gx = (int)floorf(a->pos.x), gz = (int)floorf(a->pos.z);
+  int g = stand_top_below(w, gx, gz, (int)floorf(a->pos.y) + 1);
+  bool on_water = water_depth(w, gx, (int)floorf(a->pos.y), gz) > 0 &&
+                  a->pos.y <= w->water_y + 1.05f;
+  bool landed = false;
+  if (g >= 0 && a->pos.y <= g + 1.0f) {
+    a->pos.y = g + 1.0f;
+    landed = true;
+  } else if (on_water) {
+    a->pos.y = w->water_y + 1.02f;
+    landed = true;
+  } else if (a->pos.y <= 1.0f) {
+    a->pos.y = 1.0f;
+    landed = true;
+  }
+  if (landed) {
+    a->state = ASTATE_WALK;
+    a->state_t = 0.0f;
+    a->vy = 0.0f;
+    a->on_ground = true;
+  }
+}
+
 /* The surface we want an animal to stand on: grass-ish and dry. Sand at the
  * pond edge is allowed so beaches get rabbits too. */
 static bool ground_is_grassy(Block b) {
@@ -127,12 +186,13 @@ static bool ground_is_grassy(Block b) {
 
 /* Draw order inside the batch follows the atlas rows, so a mixed herd costs
  * fewer texture switches than one animal per species. */
-static const Species k_species_bag[16] = {
+static const Species k_species_bag[19] = {
     SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT,
     SPECIES_CHICKEN, SPECIES_CHICKEN, SPECIES_CHICKEN,
     SPECIES_FOX, SPECIES_FOX,
     SPECIES_DEER, SPECIES_RABBIT,
     SPECIES_BOAR, SPECIES_BOAR, SPECIES_WOLF, SPECIES_PANDA,
+    SPECIES_DUCK, SPECIES_DUCK, SPECIES_EAGLE,
 };
 #define A_BAG_SIZE ((int)(sizeof(k_species_bag) / sizeof(k_species_bag[0])))
 
@@ -254,6 +314,24 @@ static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, f
   bool still_spooked =
       shy && dp2 < A_FLEE_HYST * A_FLEE_HYST && a->state == ASTATE_FLEE;
 
+  /* Birds leave the ground instead of running: a scare becomes a flight, and
+     the whole air phase (climb, cruise, come down) happens in its own states. */
+  if (is_bird(a->species) && (a->state == ASTATE_FLY || a->state == ASTATE_LAND)) {
+    if (a->state == ASTATE_FLY)
+      bird_fly(a, w, dt);
+    else
+      bird_land(a, w, dt);
+    return;
+  }
+  if (is_bird(a->species) && close_now && a->on_ground) {
+    a->state = ASTATE_FLY;
+    a->state_t = bird_flight_time(a->species);
+    a->fly_y = a->pos.y + bird_alt(a->species);
+    a->heading = a->yaw; /* leave the way we are pointed */
+    a->vy = 0.0f;
+    return;
+  }
+
   if (close_now || still_spooked) {
     if (a->state != ASTATE_FLEE) a->state_t = A_FLEE_TIME;
     a->state = ASTATE_FLEE;
@@ -348,7 +426,14 @@ static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, f
   int bx = (int)floorf(np.x), bz = (int)floorf(np.z);
   int floor_y = stand_top_below(w, bx, bz, fox_clampi((int)floorf(np.y + hgt), 1, w->height - 1));
   float ground = (floor_y >= 0) ? (float)(floor_y + 1) : -8.0f;
-  if (np.y <= ground) {
+  /* A bird that came down on a lake stays afloat: the surface holds it up. */
+  bool afloat = is_bird(a->species) && np.y <= w->water_y + 1.05f &&
+                water_depth(w, bx, (int)floorf(np.y) - 1, bz) > 0;
+  if (afloat) {
+    np.y = w->water_y + 1.02f;
+    a->vy = 0.0f;
+    a->on_ground = true;
+  } else if (np.y <= ground) {
     np.y = ground; /* snapped onto the surface: no bounce, no jitter */
     a->vy = 0.0f;
     a->on_ground = true;
