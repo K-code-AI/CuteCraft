@@ -51,6 +51,7 @@ typedef struct {
   bool test_build;        /* --test-build: build the architecture showcase near spawn */
   bool test_swing;        /* --test-swing: also swing the demo gate and door open */
   bool test_deco;         /* --test-deco: build the lighting/decoration showcase */
+  int test_stairs;      /* --test-stairs N: stair/slab/fence showcase, camera view N */
   int species;       /* --species N: start in that form, for shots and QA */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
@@ -102,6 +103,7 @@ static void usage(const char *argv0) {
          "  --test-build          build an architecture showcase near spawn\n"
          "  --test-swing          open the demo gate and door with --test-build\n"
          "  --test-deco           build a lighting/decoration showcase near spawn\n"
+         "  --test-stairs N       stair/slab/fence showcase, camera view 0..5\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox, 4 boar,\n"
          "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl, 12 tiger,\n"
          "                         13 white tiger)\n"
@@ -133,6 +135,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
   o->pos_set = false;
   o->look_set = false;
   o->species = -1;
+  o->test_stairs = -1;
 
   for (int i = 1; i < argc; ++i) {
     const char *a = argv[i];
@@ -194,6 +197,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-build")) o->test_build = true;
     else if (!strcmp(a, "--test-swing")) o->test_swing = true;
     else if (!strcmp(a, "--test-deco")) o->test_deco = true;
+    else if (!strcmp(a, "--test-stairs") && nxt) o->test_stairs = atoi(nxt), i++;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
     else if (!strcmp(a, "--help") || !strcmp(a, "-h")) { usage(argv[0]); return false; }
     else { fprintf(stderr, "unknown option: %s\n", a); usage(argv[0]); return false; }
@@ -457,6 +461,113 @@ static void build_deco_demo(Game *g) {
   g->player.vel = v3(0, 0, 0);
   g->player.yaw = g->cam.yaw = 0;
   g->player.pitch = g->cam.pitch = -0.22f;
+}
+
+/* The stair showcase: every rise orientation (free-standing, wall-hugging and
+ * forced variants), a stacked stairway, stair+slab combos, and fences next to
+ * slabs and stairs, on one deck. View N picks the camera so the same scene
+ * can be shot from all four sides plus close range. */
+static void build_stairs_demo(Game *g, int view) {
+  World *w = &g->world;
+  int bx = (int)g->player.pos.x + 4, bz = (int)g->player.pos.z;
+  int gy = 0;
+  for (int y = w->height - 1; y >= 0; --y)
+    if (k_blocks[world_get(w, bx, y, bz)].solid) {
+      gy = y;
+      break;
+    }
+  for (int dz = -2; dz <= 11; ++dz)
+    for (int dx = -2; dx <= 15; ++dx) world_set(w, bx + dx, gy + 1, bz + dz, BLK_STONE);
+  /* row A: forced rise orientations, kept apart so neighbours cannot steer
+   * the base stair: free (defaults to +X), then the -X, +Z and -Z variants */
+  world_set(w, bx + 0, gy + 2, bz + 2, BLK_OAK_STAIR);
+  world_set(w, bx + 2, gy + 2, bz + 2, BLK_OAK_STAIR_XM);
+  world_set(w, bx + 4, gy + 2, bz + 2, BLK_OAK_STAIR_ZP);
+  world_set(w, bx + 6, gy + 2, bz + 2, BLK_OAK_STAIR_ZM);
+  world_set(w, bx + 8, gy + 2, bz + 2, BLK_STONE_STAIRS);
+  world_set(w, bx + 10, gy + 2, bz + 2, BLK_STONE_STAIRS_XM);
+  world_set(w, bx + 12, gy + 2, bz + 2, BLK_STONE_STAIRS_ZP);
+  world_set(w, bx + 14, gy + 2, bz + 2, BLK_STONE_STAIRS_ZM);
+  /* row B: base stairs deriving their rise from the wall behind them */
+  for (int dy = 0; dy <= 1; ++dy) {
+    world_set(w, bx + 1, gy + 2 + dy, bz + 6, BLK_STONE); /* wall at -X */
+    world_set(w, bx + 5, gy + 2 + dy, bz + 6, BLK_STONE); /* wall at +X */
+    world_set(w, bx + 9, gy + 2 + dy, bz + 5, BLK_STONE); /* wall at -Z */
+    world_set(w, bx + 13, gy + 2 + dy, bz + 7, BLK_STONE); /* wall at +Z */
+  }
+  world_set(w, bx + 2, gy + 2, bz + 6, BLK_OAK_STAIR);    /* rises -X */
+  world_set(w, bx + 4, gy + 2, bz + 6, BLK_OAK_STAIR);    /* rises +X */
+  world_set(w, bx + 9, gy + 2, bz + 6, BLK_OAK_STAIR);    /* rises -Z */
+  world_set(w, bx + 13, gy + 2, bz + 6, BLK_OAK_STAIR);   /* rises +Z */
+  /* row C: a stairway stacked up along a wall, each step a base stair */
+  for (int i = 0; i <= 2; ++i) {
+    world_set(w, bx + 15, gy + 2 + i, bz + 6 - i, BLK_STONE);
+    world_set(w, bx + 14, gy + 2 + i, bz + 6 - i, BLK_OAK_STAIR);
+  }
+  /* row D: stair and slab combinations that used to leak see-through holes */
+  world_set(w, bx + 0, gy + 2, bz + 9, BLK_STONE_SLAB);
+  world_set(w, bx + 0, gy + 3, bz + 9, BLK_STONE_SLAB); /* stacked slabs */
+  world_set(w, bx + 2, gy + 2, bz + 9, BLK_STONE_STAIRS_ZP); /* rises into slab */
+  world_set(w, bx + 2, gy + 2, bz + 10, BLK_STONE_SLAB);
+  world_set(w, bx + 2, gy + 3, bz + 9, BLK_STONE_SLAB); /* slab over the rise */
+  world_set(w, bx + 4, gy + 2, bz + 9, BLK_STONE_SLAB);
+  world_set(w, bx + 5, gy + 2, bz + 9, BLK_OAK_STAIR_XM); /* slab beside a rise */
+  world_set(w, bx + 6, gy + 2, bz + 9, BLK_STONE_STAIRS);
+  world_set(w, bx + 6, gy + 3, bz + 9, BLK_STONE_SLAB); /* stair under slab */
+  /* row E: fences hugging slabs and stairs, plus a connected run */
+  world_set(w, bx + 9, gy + 2, bz + 9, BLK_STONE_SLAB);
+  world_set(w, bx + 10, gy + 2, bz + 9, BLK_OAK_FENCE); /* fence beside slab */
+  world_set(w, bx + 11, gy + 2, bz + 9, BLK_OAK_FENCE);
+  world_set(w, bx + 12, gy + 2, bz + 9, BLK_OAK_FENCE);
+  world_set(w, bx + 10, gy + 3, bz + 9, BLK_STONE_SLAB); /* slab under a fence */
+  world_set(w, bx + 10, gy + 4, bz + 9, BLK_OAK_FENCE); /* fence over slab */
+  world_set(w, bx + 14, gy + 2, bz + 9, BLK_OAK_STAIR_XM);
+  world_set(w, bx + 13, gy + 2, bz + 9, BLK_OAK_FENCE); /* fence beside a rise */
+  /* row G: every rise orientation boxed in by the neighbour kinds that
+   * cull against partial shapes: slab on the rise side, fence on one
+   * lateral side, full cells elsewhere */
+  static const Block g_rise[4] = {BLK_OAK_STAIR, BLK_OAK_STAIR_XM,
+                                  BLK_OAK_STAIR_ZP, BLK_OAK_STAIR_ZM};
+  static const int g_dx[4] = {1, -1, 0, 0}, g_dz[4] = {0, 0, 1, -1};
+  for (int r = 0; r < 4; ++r) {
+    int sx = bx + 1 + r * 4, sz = bz + 0;
+    world_set(w, sx, gy + 2, sz, g_rise[r]);
+    for (int k = 0; k < 4; ++k) {
+      Block filler = k == r           ? BLK_STONE_SLAB /* in the rise */
+                     : k == (r + 1) % 4 ? BLK_OAK_FENCE
+                     : BLK_STONE;                      /* full cell */
+      world_set(w, sx + g_dx[k], gy + 2, sz + g_dz[k], filler);
+    }
+  }
+  /* camera: four sides of the deck, a bird's eye, a close-up of row E,
+   * and two close-ups of row G's boxed-in junctions */
+  float cx = (float)bx + 7.0f, cy = (float)gy + 2.5f, cz = (float)bz + 6.0f;
+  float px = cx, py = cy + 2.0f, pz = cz;
+  switch (view) {
+  case 0: px = cx; pz = cz + 10; break; /* from +Z looking -Z */
+  case 1: px = cx; pz = cz - 10; break; /* from -Z looking +Z */
+  case 2: px = cx + 12; pz = cz; break; /* from +X looking -X */
+  case 3: px = cx - 12; pz = cz; break; /* from -X looking +X */
+  case 4: px = cx + 4; py = cy + 9; pz = cz + 4; break; /* bird's eye */
+  case 6: /* row G from the front, low enough to see the stair sides */
+    px = (float)bx + 7.0f; py = (float)gy + 3.0f; pz = (float)bz + 5.0f;
+    cx = (float)bx + 7.0f; cy = (float)gy + 2.4f; cz = (float)bz + 0.0f;
+    break;
+  case 7: /* the XM stair / fence junction of row G, seen from -Z */
+    px = (float)bx + 5.0f; py = (float)gy + 3.0f; pz = (float)bz - 4.0f;
+    cx = (float)bx + 5.5f; cy = (float)gy + 2.4f; cz = (float)bz + 0.0f;
+    break;
+  default: /* close range on the fence/slab/stair corner */
+    px = (float)bx + 10.5f; py = (float)gy + 3.2f; pz = (float)bz + 13.5f;
+    cx = (float)bx + 11.5f; cy = (float)gy + 2.6f; cz = (float)bz + 9.0f;
+    break;
+  }
+  g->player.pos = v3(px, py, pz);
+  g->player.vel = v3(0, 0, 0);
+  vec3 d = v3sub(v3(cx, cy, cz), g->player.pos);
+  float hl = sqrtf(d.x * d.x + d.z * d.z);
+  g->player.yaw = g->cam.yaw = atan2f(-d.x, -d.z);
+  g->player.pitch = g->cam.pitch = atan2f(d.y, hl);
 }
 
 int main(int argc, char **argv) {
@@ -873,6 +984,8 @@ int main(int argc, char **argv) {
     if (opt.test_mats && frame == 2 && game.state == FOX_PLAY) build_mats_demo(&game);
     if (opt.test_build && frame == 2 && game.state == FOX_PLAY) build_arch_demo(&game);
     if (opt.test_deco && frame == 2 && game.state == FOX_PLAY) build_deco_demo(&game);
+    if (opt.test_stairs >= 0 && frame == 2 && game.state == FOX_PLAY)
+      build_stairs_demo(&game, opt.test_stairs);
 
 
     if (opt.test_swing && frame == 3 && game.state == FOX_PLAY) {
