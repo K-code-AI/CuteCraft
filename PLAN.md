@@ -132,16 +132,16 @@ So **two textures and one shader program** serve the whole frame. Terrain sampli
 | Left stick | Move |
 | Right stick | Look |
 | D-pad ←/→ (↑/↓ too) | Cycle hotbar block |
-| X | Break block |
-| Y | Place block |
 | A | Jump, hold to rise when flying |
-| B | Descend when flying / slow walk |
-| L1 | Break (alt) |
-| R1 | Place (alt) |
-| L2 | Toggle fly |
-| R2 | Toggle 1st / 3rd person |
-| SELECT | Pause + save |
-| START | Help overlay |
+| B | Sneak; descend when flying |
+| X | Toggle fly |
+| L1 | Place block |
+| R1 | Break block |
+| L2 | Pick the aimed block; inventory: tab back |
+| R2 | Use: swing the aimed door or gate; inventory: tab forward |
+| SELECT | Toggle 1st / 3rd person |
+| START | Pause + save |
+| L3 stick click | Help overlay |
 | Keyboard/mouse | Same actions, for host development |
 
 ## 9. Rendering loop and budget

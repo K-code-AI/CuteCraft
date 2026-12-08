@@ -69,7 +69,7 @@ mushrooms, wall-clinging vines, leaf blocks and flower pots, none of them solid.
 The stone shelf adds sandstone, red sandstone, terracotta, marble, polished stone,
 mossy stone, mossy and cracked bricks, snow and clay.
 Stone stairs, slabs, capped walls, pillars and marble columns complete the build
-shelf, and the wood gate and two-cell door swing open and shut with the place key.
+shelf, and the wood gate and two-cell door swing open and shut with R2 (or the place key).
 The light shelf adds torches, candles, standing and hanging lanterns and street
 lamps, all self-glowing, plus carpets, wall paintings and bookshelves.
 Middle click (or L2 on the pad) copies the block you are aiming at into the held slot.

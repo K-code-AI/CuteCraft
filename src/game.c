@@ -677,13 +677,28 @@ static void interact(Game *g, const Intent *in) {
   if (in->press[ACT_PICK] && p->has_target && p->target != BLK_AIR &&
       p->target != BLK_WATER) {
     /* pick block: the aimed block goes to the held slot, or selects the
-     * slot that already holds it */
+     * slot that already holds it. An open door or gate is picked as its
+     * closed form - the open state is not a placeable item. */
+    Block tgt = p->target;
+    if (tgt == BLK_DOOR_OPEN) tgt = BLK_DOOR;
+    else if (tgt == BLK_GATE_OPEN) tgt = BLK_GATE;
     int found = -1;
     for (int i = 0; i < HOTBAR_SLOTS; ++i)
-      if ((Block)p->hotbar[i] == p->target) { found = i; break; }
+      if ((Block)p->hotbar[i] == tgt) { found = i; break; }
     if (found >= 0) p->sel = found;
-    else p->hotbar[p->sel] = p->target;
+    else p->hotbar[p->sel] = (int)tgt;
     return;
+  }
+  /* R2 is the use button out in the world: it swings the aimed door or gate.
+   * Inside the inventory the same trigger cycles the category tabs, and the
+   * two screens never overlap, so the double duty cannot clash. The place
+   * key still swings them too, for anyone used to that. */
+  if (in->trig_r_press && p->act_cooldown <= 0.0f && p->has_target) {
+    Block tgt = world_get(w, p->tx, p->ty, p->tz);
+    if (is_gate(tgt) || is_door(tgt)) {
+      swing_at(g, p->tx, p->ty, p->tz);
+      return;
+    }
   }
   if (in->act[ACT_BREAK] && p->act_cooldown <= 0.0f) {
     if (p->has_target && p->target != BLK_WATER) {
@@ -711,6 +726,9 @@ static void interact(Game *g, const Intent *in) {
       return;
     }
     Block put = (Block)p->hotbar[p->sel];
+    /* an open door or gate left in an older hotbar places as its closed form */
+    if (put == BLK_DOOR_OPEN) put = BLK_DOOR;
+    else if (put == BLK_GATE_OPEN) put = BLK_GATE;
     if (put != BLK_AIR && world_inb(w, p->tx, p->ty, p->tz)) {
       /* Aiming at water writes into the water itself - that is the only way
        * to drain a pool you dislike, so a solid block replaces it instead of
@@ -1613,6 +1631,9 @@ static const char *const k_inv_tabs[CAT_COUNT + 1] = {
 static int inv_fill(const Game *g, int *out) {
   int n = 0;
   for (int b = 1; b < BLK_COUNT; ++b) {
+    /* An open door or gate is a state of a placed pair, not an item you hold:
+     * the closed one in the grid swings open with R2 (or the place key). */
+    if (b == BLK_DOOR_OPEN || b == BLK_GATE_OPEN) continue;
     if (g->inv_tab > 0 && k_blocks[b].category != (uint8_t)(g->inv_tab - 1)) continue;
     out[n++] = b;
   }
@@ -1854,7 +1875,8 @@ static void draw_help(Game *g) {
                     1.0f);
   hud_text_centered(h, "L1 PLACE   R1 BREAK   X FLY   SELECT VIEW", py + 24, 1, 0.8f, 0.85f, 0.88f,
                     1.0f);
-  hud_text_centered(h, "DPAD PICK BLOCK   L3 HELP   START MENU", py + 36, 1, 0.8f, 0.85f, 0.88f,
+  hud_text_centered(h, "L2 PICK   R2 USE DOORS / GATES", py + 36, 1, 0.8f, 0.85f, 0.88f, 1.0f);
+  hud_text_centered(h, "DPAD BLOCKS   L3 HELP   START MENU", py + 48, 1, 0.8f, 0.85f, 0.88f,
                     1.0f);
 
   hud_text_centered(h, "H OR B CLOSES", hh - 78, 1, 0.62f, 0.66f, 0.7f, 1.0f);
