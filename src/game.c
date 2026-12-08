@@ -76,12 +76,13 @@ static void build_pause_menu(Game *g) {
 
 /* ------------------------------------------------------------------ settings */
 
-/* Rows of the Settings page: the herd limit, the six actions worth remapping on
- * a handheld, and the way back out. PREV/NEXT stay on the d-pad - they pick
- * blocks, and the help screen lists them - so the page stays short enough to
- * read on a 640x480 panel. */
-enum { SET_ANIMALS = 0, SET_BIND0, SET_BIND1, SET_BIND2, SET_BIND3, SET_BIND4, SET_BIND5, SET_BACK,
-       SET_ROWS };
+/* The Settings page is two levels. The top keeps it short enough to read on a
+ * 640x480 panel: the herd limit, a door into the keybind sub menu, and the way
+ * back out. The sub menu holds the six actions worth remapping on a handheld;
+ * PREV/NEXT stay on the d-pad - they pick blocks, and the help screen lists
+ * them - so they are not up here. */
+enum { SET_ANIMALS = 0, SET_KEYS, SET_BACK, SET_ROWS };
+enum { SETB_BIND0 = 0, SETB_BIND1, SETB_BIND2, SETB_BIND3, SETB_BIND4, SETB_BIND5, SETB_BACK, SETB_ROWS };
 static const Action k_set_binds[6] = {ACT_JUMP, ACT_SNEAK, ACT_BREAK, ACT_PLACE, ACT_VIEW, ACT_FLY};
 static const char *k_set_names[6] = {"JUMP", "SNEAK", "BREAK", "PLACE", "VIEW", "FLY"};
 
@@ -97,6 +98,7 @@ static void settings_save(Game *g) {
 static void settings_open(Game *g, GameState ret) {
   g->set_return = ret;
   g->set_row = SET_ANIMALS;
+  g->set_sub = false;
   g->set_capture = -1;
   g->state = FOX_SETTINGS;
 }
@@ -114,41 +116,60 @@ static void settings_frame(Game *g, const Intent *in) {
       cfg.binds[a].btn2 = -1;
       g->set_capture = -1;
       settings_save(g);
-      say(g, "%s BOUND", k_set_names[a - SET_BIND0]);
+      say(g, "%s BOUND", k_set_names[a]);
     } else if (in->raw_key_hit) {
       cfg.binds[a].key = in->raw_key;
       cfg.binds[a].key2 = 0;
       g->set_capture = -1;
       settings_save(g);
-      say(g, "%s BOUND", k_set_names[a - SET_BIND0]);
+      say(g, "%s BOUND", k_set_names[a]);
     }
     return;
   }
 
+  int rows = g->set_sub ? SETB_ROWS : SET_ROWS;
   if (in->nav_up) {
-    g->set_row = (g->set_row + SET_ROWS - 1) % SET_ROWS;
+    g->set_row = (g->set_row + rows - 1) % rows;
     sound_play(&g->snd, SFX_MENU);
   }
   if (in->nav_down) {
-    g->set_row = (g->set_row + 1) % SET_ROWS;
+    g->set_row = (g->set_row + 1) % rows;
     sound_play(&g->snd, SFX_MENU);
   }
-  if ((in->nav_left || in->nav_right) && g->set_row == SET_ANIMALS) {
+  if (!g->set_sub && (in->nav_left || in->nav_right) && g->set_row == SET_ANIMALS) {
     cfg.animal_limit =
         fox_clampi(cfg.animal_limit + (in->nav_left ? -2 : 2), ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
     settings_save(g);
     sound_play(&g->snd, SFX_MENU);
   }
   if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
-    if (g->set_row == SET_BACK) {
+    if (!g->set_sub) {
+      if (g->set_row == SET_KEYS) {
+        g->set_sub = true;
+        g->set_row = SETB_BIND0;
+        sound_play(&g->snd, SFX_SELECT);
+      } else if (g->set_row == SET_BACK) {
+        sound_play(&g->snd, SFX_SELECT);
+        g->state = g->set_return;
+      }
+    } else if (g->set_row == SETB_BACK) {
+      g->set_sub = false;
+      g->set_row = SET_KEYS;
       sound_play(&g->snd, SFX_SELECT);
-      g->state = g->set_return;
-    } else if (g->set_row >= SET_BIND0) {
-      g->set_capture = k_set_binds[g->set_row - SET_BIND0];
+    } else {
+      g->set_capture = k_set_binds[g->set_row];
       sound_play(&g->snd, SFX_SELECT);
     }
   }
-  if (in->press[ACT_SNEAK]) g->state = g->set_return; /* B is the back button everywhere */
+  if (in->press[ACT_SNEAK]) {
+    /* B steps one level out: sub menu back to the top, top back to the game. */
+    if (g->set_sub) {
+      g->set_sub = false;
+      g->set_row = SET_KEYS;
+    } else {
+      g->state = g->set_return;
+    }
+  }
 }
 
 /* Rebuild the world from scratch with the chosen preset and seed. Called when
@@ -514,29 +535,22 @@ static void menu_step(Game *g, int dir) {
   sound_play(&g->snd, SFX_MENU);
 }
 
-/* The NEW WORLD screen is a stack of rows: NAME, SIZE, SEED, ANIMALS, plus two
- * sub-rows (SIDES / HEIGHT) while the custom size is on. Left/right adjusts the
+/* The NEW WORLD screen is a stack of rows: NAME, SIZE, SEED, plus two sub-rows
+ * (SIDES / HEIGHT) while the custom size is on. Left/right adjusts the
  * highlighted row; NAME opens the on-screen keyboard. The seed steps by one, or
- * by a hundred once it is big enough to want it. */
+ * by a hundred once it is big enough to want it. The herd limit lives on the
+ * Settings page now - it is a global preference, not part of a world. */
 
 /* Logical rows. The physical layout inserts SIDES / HEIGHT between SIZE and
  * SEED when the custom size is on, so a row number means different things on
  * the two layouts and everything goes through nw_row_at(). */
-enum { NW_NAME = 0, NW_SIZE, NW_SIDES, NW_HEIGHT, NW_SEED, NW_ANIMALS };
+enum { NW_NAME = 0, NW_SIZE, NW_SIDES, NW_HEIGHT, NW_SEED };
 
-static int nw_nrows(const Game *g) { return g->nw.preset == WP_CUSTOM ? 6 : 4; }
+static int nw_nrows(const Game *g) { return g->nw.preset == WP_CUSTOM ? 5 : 3; }
 
 static int nw_row_at(const Game *g, int i) {
-  if (g->nw.preset != WP_CUSTOM)
-    return i < 2 ? i : (i == 2 ? NW_SEED : NW_ANIMALS);
-  switch (i) {
-    case 0: return NW_NAME;
-    case 1: return NW_SIZE;
-    case 2: return NW_SIDES;
-    case 3: return NW_HEIGHT;
-    case 4: return NW_SEED;
-    default: return NW_ANIMALS;
-  }
+  if (g->nw.preset != WP_CUSTOM) return i < 2 ? i : NW_SEED;
+  return i; /* NAME, SIZE, SIDES, HEIGHT, SEED line up as-is */
 }
 
 static void nw_step(Game *g, int dir) {
@@ -585,9 +599,6 @@ static void nw_adjust(Game *g, int dir) {
       nw->seed_locked = false;
       break;
     }
-    case NW_ANIMALS:
-      cfg.animal_limit = fox_clampi(cfg.animal_limit + dir * 2, ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
-      break;
   }
 }
 
@@ -954,6 +965,23 @@ void game_script_model(Game *g) {
 /* Open the Settings page over the title; only --test-settings uses it. */
 void game_script_settings(Game *g) { settings_open(g, FOX_TITLE); }
 
+/* Open Settings already inside the keybinds sub menu; --test-settings-sub. */
+void game_script_settings_sub(Game *g) {
+  settings_open(g, FOX_TITLE);
+  g->set_sub = true;
+  g->set_row = SETB_BIND0;
+}
+
+/* Open NEW WORLD on the custom size rows and wind the sides up past the
+ * maximum, so a headless shot shows the clamp holding at CUSTOM_SIDE_MAX.
+ * Only --test-sides uses it. */
+void game_script_nw_sides_max(Game *g) {
+  game_script_menu(g, "", false);
+  g->nw.preset = WP_CUSTOM;
+  g->nw.row = NW_SIDES;
+  for (int i = 0; i < 200; ++i) nw_adjust(g, +1);
+}
+
 void game_script_menu(Game *g, const char *name, bool kb) {
   g->state = FOX_NEWWORLD;
   g->nw.row = 0;
@@ -1087,10 +1115,8 @@ static void draw_newworld(Game *g) {
         snprintf(buf, sizeof(buf), "HEIGHT  %d", g->nw.csy);
         break;
       case NW_SEED:
-        snprintf(buf, sizeof(buf), "SEED    %u", g->nw.seed);
-        break;
       default:
-        snprintf(buf, sizeof(buf), "ANIMALS %d", cfg.animal_limit);
+        snprintf(buf, sizeof(buf), "SEED    %u", g->nw.seed);
         break;
     }
     if (sel) {
@@ -1108,32 +1134,37 @@ static void draw_newworld(Game *g) {
   if (g->nw.kb_open) draw_keyboard(g);
 }
 
-/* The Settings page: same row layout as NEW WORLD, values on the right of the
- * label, the capture row asking for the next button or key. */
+/* The Settings page: same row layout as NEW WORLD. The top level is the herd
+ * limit, the door into the keybind sub menu and BACK; the sub menu lists the
+ * actions with their current bindings, and the captured row asks for the next
+ * button or key. */
 static void draw_settings(Game *g) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
   hud_rect(h, 0, 0, w, hh, 0.05f, 0.07f, 0.10f, 1.0f);
-  hud_text_centered(h, "SETTINGS", hh / 10, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+  hud_text_centered(h, g->set_sub ? "KEYBINDS" : "SETTINGS", hh / 10, 3, 0.98f, 0.62f, 0.20f, 1.0f);
 
   char buf[96];
-  int top = hh / 2 - (SET_ROWS * 22) / 2 + 6;
-  for (int i = 0; i < SET_ROWS; ++i) {
+  int rows = g->set_sub ? SETB_ROWS : SET_ROWS;
+  int top = hh / 2 - (rows * 22) / 2 + 6;
+  for (int i = 0; i < rows; ++i) {
     int y = top + i * 22;
-    if (i == SET_ANIMALS) {
-      snprintf(buf, sizeof(buf), "ANIMALS %d", cfg.animal_limit);
-    } else if (i == SET_BACK) {
-      snprintf(buf, sizeof(buf), "BACK");
-    } else {
-      int row = i - SET_BIND0;
-      if (g->set_capture == (int)k_set_binds[row])
-        snprintf(buf, sizeof(buf), "%-6s PRESS ANY BUTTON", k_set_names[row]);
+    if (g->set_sub) {
+      if (i == SETB_BACK)
+        snprintf(buf, sizeof(buf), "BACK");
+      else if (g->set_capture == (int)k_set_binds[i])
+        snprintf(buf, sizeof(buf), "%-6s PRESS ANY BUTTON", k_set_names[i]);
       else {
         char lbl[48];
-        cfg_bind_label(&cfg.binds[k_set_binds[row]], lbl, sizeof(lbl));
-        snprintf(buf, sizeof(buf), "%-6s %s", k_set_names[row], lbl);
+        cfg_bind_label(&cfg.binds[k_set_binds[i]], lbl, sizeof(lbl));
+        snprintf(buf, sizeof(buf), "%-6s %s", k_set_names[i], lbl);
       }
-    }
+    } else if (i == SET_ANIMALS)
+      snprintf(buf, sizeof(buf), "MAX ANIMALS %d", cfg.animal_limit);
+    else if (i == SET_KEYS)
+      snprintf(buf, sizeof(buf), "KEYBINDS");
+    else
+      snprintf(buf, sizeof(buf), "BACK");
     if (i == g->set_row) {
       int rw = hud_text_width(buf, 2) + 24;
       hud_rect(h, (w - rw) / 2, y - 3, rw, 17, 0.85f, 0.55f, 0.16f, 0.9f);
@@ -1143,7 +1174,9 @@ static void draw_settings(Game *g) {
 
   const char *hint = g->set_capture >= 0
                          ? "PRESS A BUTTON OR KEY   START CANCELS"
-                         : "UP DOWN SELECT   LEFT RIGHT CHANGE   A CHOOSE   B BACK";
+                         : g->set_sub
+                             ? "UP DOWN SELECT   A CHOOSE   B BACK"
+                             : "UP DOWN SELECT   LEFT RIGHT CHANGE   A CHOOSE   B BACK";
   hud_text_centered(h, hint, hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
 }
 

@@ -95,6 +95,7 @@ typedef struct {
    * page was opened from the title or from the pause menu. */
   int set_row;
   int set_capture;
+  bool set_sub;       /* true while the keybind sub menu is open */
   GameState set_return;
 
   char status[96];
@@ -122,5 +123,7 @@ void game_script_menu(Game *g, const char *name, bool kb);
 void game_script_model(Game *g);
 /* Open the Settings page; only --test-settings uses it. */
 void game_script_settings(Game *g);
+void game_script_settings_sub(Game *g);
+void game_script_nw_sides_max(Game *g);
 
 #endif /* FOX_GAME_H */
