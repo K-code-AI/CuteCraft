@@ -32,7 +32,8 @@ grabbed with `Tab` or a left click. D-pad left and right are the hotbar by defau
 prefer on a small screen.
 
 Sneaking is a mode, not a hold: one press of `B` crouches and the next stands back up, so
-the thumb that crouches is free to steer. Jumping also stands you up. While crouched the HUD
+the thumb that crouches is free to steer. Set `sneak_hold = 1` in `cutecraft.cfg` to make
+it a hold instead - crouch only while the button is down. Jumping also stands you up. While crouched the HUD
 shows a small crouched figure in the top-right corner, and while flying a wing appears
 beside it. While flying the sink button is read as a hold, because flight already frees the
 other thumb for the stick. The dig and build buttons sit on the shoulders, where the index
@@ -53,34 +54,41 @@ devices — no mouse needed:
 | | Keyboard | R36S pad |
 | --- | --- | --- |
 | Move cursor | `↑` `↓` | D-pad up / down or left stick |
-| Change value (size, seed, animals) | `←` `→` | D-pad left / right or left stick |
+| Change value (size, seed) | `←` `→` | D-pad left / right or left stick |
 | Confirm | `Enter` or `Space` | `A` |
 | Back | `Esc` or `Shift` | `B` |
 | Help overlay | `H` | Left stick click |
 
-The title offers NEW WORLD, CONTINUE and SETTINGS; CONTINUE is dimmed until a save
-exists. NEW
-WORLD is a page of rows - NAME, SIZE (CUSTOM adds its own sides and height rows), SEED
-and ANIMALS - and confirming NAME opens an on-screen keyboard (move the lit token with
-the d-pad, `A` / `Enter` types it, the last row holds SPACE, DEL and DONE). The save
-stores the name and the title shows it beside the preset and seed. After the world
-config, and after CONTINUE, a form picker passes through: a carousel of the four
-forms with a turning 3D preview of the one selected. Left / right turns the
-selection - tap for one form at a time, hold to spin through them - and `A`
-puts it on. The form is a session choice - it is never written to
-the save, and every form keeps the same camera and eye height. In the world,
-`Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP, SETTINGS
+The title offers CONTINUE LAST PLAYED, LOAD WORLD, NEW WORLD and SETTINGS; the first
+two are dimmed until a save exists and the cursor then starts on NEW WORLD.
+CONTINUE LAST PLAYED jumps into the newest save, LOAD WORLD lists every saved world
+newest first and passes the chosen one on, and both go through a form picker: a
+carousel of the four forms with a turning 3D preview of the one selected. Left / right
+turns the selection - tap for one form at a time, hold to spin through them - and `A`
+puts it on. The form is a session choice - it is never written to the save, and every
+form keeps the same camera and eye height.
+
+NEW WORLD is a page of rows - NAME, SIZE (CUSTOM adds its own sides and height rows,
+up to 512 blocks a side) and SEED - and confirming NAME opens an on-screen keyboard
+(move the lit token with the d-pad, `A` / `Enter` types it, the last row holds SPACE,
+DEL and DONE). The save stores the name and the title shows it beside the preset and
+seed. Saves live in a `saves` directory next to `cutecraft.cfg`, one plain text file
+per world named after it; an older single `cutecraft-save.txt` is moved into that
+directory on first run, so it still shows up under LOAD WORLD.
+
+In the world, `Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP, SETTINGS
 and QUIT. QUIT asks whether to return to the title screen or close the game - both save
 first, and closing the window saves too. The world also autosaves every 90 seconds of
 play (`autosave` in `cutecraft.cfg`, in seconds, `0` disables).
 
 ## Settings page
 
-SETTINGS sits under the title and in the pause menu. Up / down moves between rows; left /
-right on ANIMALS changes the herd limit; `A` on an action row starts a capture and the next
-button or key you press becomes its new binding (`START` cancels the capture, `B` backs
-out). Every change is written to `cutecraft.cfg` at once, so the page and the file never
-disagree.
+SETTINGS sits under the title and in the pause menu. The top level is MAX ANIMALS,
+KEYBINDS and BACK: left / right on MAX ANIMALS changes the herd limit (0 to 50), `A` on
+KEYBINDS opens the sub menu of the six rebindable actions. In the sub menu each row
+shows its current binding; `A` starts a capture and the next button or key you press
+becomes the new binding (`START` cancels the capture, `B` goes back). Every change is
+written to `cutecraft.cfg` at once, so the page and the file never disagree.
 
 ## Rebinding
 
@@ -107,6 +115,8 @@ dpad_right none`.
 | `invert_x`, `invert_y` | Invert an look axis |
 | `swap_sticks` | Swap movement and look sticks |
 | `dpad_look` | Use the D-pad to look instead of changing blocks |
+| `sneak_hold` | 1 makes crouch a hold instead of a toggle |
+| `animals` | Herd limit, 0 to 50 |
 | `fov` | Field of view in degrees |
 | `third_dist`, `third_height` | Where the third-person camera sits behind the fox |
 | `world` | `small`, `medium` or `large` |
