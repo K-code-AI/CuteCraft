@@ -265,20 +265,36 @@ Block world_stair_orient(Block base, float yaw) {
   int face = fabsf(d.x) >= fabsf(d.z) ? (d.x > 0 ? FACE_XP : FACE_XM)
                                       : (d.z > 0 ? FACE_ZP : FACE_ZM);
   if (face == FACE_XP) return base;
+  /* Indexed by the face itself, so a face can never reach into the next
+   * wood's entry the way a positional var[face - 1] did. */
   static const struct {
     Block base;
-    Block var[3]; /* XM, ZP, ZM in that order */
+    Block var[FACE_COUNT];
   } k_stair_variants[] = {
-      {BLK_BIRCH_STAIR, {BLK_BIRCH_STAIR_XM, BLK_BIRCH_STAIR_ZP, BLK_BIRCH_STAIR_ZM}},
-      {BLK_SPRUCE_STAIR, {BLK_SPRUCE_STAIR_XM, BLK_SPRUCE_STAIR_ZP, BLK_SPRUCE_STAIR_ZM}},
-      {BLK_JUNGLE_STAIR, {BLK_JUNGLE_STAIR_XM, BLK_JUNGLE_STAIR_ZP, BLK_JUNGLE_STAIR_ZM}},
-      {BLK_ACACIA_STAIR, {BLK_ACACIA_STAIR_XM, BLK_ACACIA_STAIR_ZP, BLK_ACACIA_STAIR_ZM}},
-      {BLK_DARK_STAIR, {BLK_DARK_STAIR_XM, BLK_DARK_STAIR_ZP, BLK_DARK_STAIR_ZM}},
-      {BLK_OAK_STAIR, {BLK_OAK_STAIR_XM, BLK_OAK_STAIR_ZP, BLK_OAK_STAIR_ZM}},
-      {BLK_STONE_STAIRS, {BLK_STONE_STAIRS_XM, BLK_STONE_STAIRS_ZP, BLK_STONE_STAIRS_ZM}},
+      {BLK_BIRCH_STAIR,
+       {[FACE_XM] = BLK_BIRCH_STAIR_XM, [FACE_ZP] = BLK_BIRCH_STAIR_ZP,
+        [FACE_ZM] = BLK_BIRCH_STAIR_ZM}},
+      {BLK_SPRUCE_STAIR,
+       {[FACE_XM] = BLK_SPRUCE_STAIR_XM, [FACE_ZP] = BLK_SPRUCE_STAIR_ZP,
+        [FACE_ZM] = BLK_SPRUCE_STAIR_ZM}},
+      {BLK_JUNGLE_STAIR,
+       {[FACE_XM] = BLK_JUNGLE_STAIR_XM, [FACE_ZP] = BLK_JUNGLE_STAIR_ZP,
+        [FACE_ZM] = BLK_JUNGLE_STAIR_ZM}},
+      {BLK_ACACIA_STAIR,
+       {[FACE_XM] = BLK_ACACIA_STAIR_XM, [FACE_ZP] = BLK_ACACIA_STAIR_ZP,
+        [FACE_ZM] = BLK_ACACIA_STAIR_ZM}},
+      {BLK_DARK_STAIR,
+       {[FACE_XM] = BLK_DARK_STAIR_XM, [FACE_ZP] = BLK_DARK_STAIR_ZP,
+        [FACE_ZM] = BLK_DARK_STAIR_ZM}},
+      {BLK_OAK_STAIR,
+       {[FACE_XM] = BLK_OAK_STAIR_XM, [FACE_ZP] = BLK_OAK_STAIR_ZP,
+        [FACE_ZM] = BLK_OAK_STAIR_ZM}},
+      {BLK_STONE_STAIRS,
+       {[FACE_XM] = BLK_STONE_STAIRS_XM, [FACE_ZP] = BLK_STONE_STAIRS_ZP,
+        [FACE_ZM] = BLK_STONE_STAIRS_ZM}},
   };
   for (unsigned i = 0; i < sizeof k_stair_variants / sizeof k_stair_variants[0]; ++i)
-    if (k_stair_variants[i].base == base) return k_stair_variants[i].var[face - 1];
+    if (k_stair_variants[i].base == base) return k_stair_variants[i].var[face];
   return base;
 }
 
