@@ -46,6 +46,14 @@ static const int k_raw_btn[15] = {
     /* R3  */ 11,    /*  LB */ 4, /*  RB */ 5,     /* UP  */ 12,
     /* DOWN*/ 13,    /* LEFT*/ 14,/* RIGHT*/ 15};
 
+/* Some handhelds number their face buttons against the labels printed on the shell.
+ * The R36S reports as play_joystick and its kernel sends the button labelled Y as
+ * number 2 and the one labelled X as number 3 - the reverse of the table above.
+ * When such a pad is opened the two face entries trade places, so logical X and Y
+ * mean the buttons the player can see labelled X and Y. Mapped pads are left
+ * alone: there the database line is the authority. */
+static bool g_face_swap = false;
+
 static int load_controller_db(void) {
   char beside[512];
   int n = 0;
@@ -74,6 +82,7 @@ static void close_pad(void) {
   g_pad = NULL;
   g_raw = NULL;
   g_raw_axes = g_raw_buttons = g_raw_hats = 0;
+  g_face_swap = false;
 }
 
 static bool open_raw(int index) {
@@ -82,8 +91,15 @@ static bool open_raw(int index) {
   g_raw_axes = SDL_JoystickNumAxes(g_raw);
   g_raw_buttons = SDL_JoystickNumButtons(g_raw);
   g_raw_hats = SDL_JoystickNumHats(g_raw);
+  const char *name = SDL_JoystickName(g_raw);
+  /* The R36S shell prints its face buttons in the opposite order to the numbers
+   * its kernel reports; recognize it by name and trade the two face entries. */
+  g_face_swap = name != NULL &&
+                (strstr(name, "play_joystick") != NULL || strstr(name, "R36S") != NULL);
+  if (g_face_swap)
+    fox_log("gamepad: %s labels its X and Y face buttons the other way round; swapped", name);
   fox_log("gamepad: %s, unmapped - %d axes, %d buttons, %d hats on the generic layout",
-          SDL_JoystickName(g_raw), g_raw_axes, g_raw_buttons, g_raw_hats);
+          name ? name : "?", g_raw_axes, g_raw_buttons, g_raw_hats);
   return true;
 }
 
@@ -164,6 +180,11 @@ static bool pad_button(int logical) {
   }
   if (logical >= (int)(sizeof(k_raw_btn) / sizeof(k_raw_btn[0]))) return false;
   int raw = k_raw_btn[logical];
+  /* On a pad whose shell labels run against its kernel numbers, the two face
+   * buttons trade places so the logical X / Y stay honest to the player. */
+  if (g_face_swap && logical == SDL_CONTROLLER_BUTTON_X) raw = k_raw_btn[SDL_CONTROLLER_BUTTON_Y];
+  else if (g_face_swap && logical == SDL_CONTROLLER_BUTTON_Y)
+    raw = k_raw_btn[SDL_CONTROLLER_BUTTON_X];
   return raw >= 0 && raw < g_raw_buttons && SDL_JoystickGetButton(g_raw, raw) != 0;
 }
 

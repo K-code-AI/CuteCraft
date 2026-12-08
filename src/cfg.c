@@ -177,18 +177,18 @@ void cfg_defaults(Config *c) {
   /* Shape of the handheld: the dig and build buttons go on the shoulders, because those
      are the two your index fingers already rest on while the thumbs do the walking and
      looking. Everything else sits on the face where a thumb can reach it mid-stride.
-     Y, the triggers and the stick clicks stay empty for a remap to fill. */
+     The triggers and the stick clicks stay empty for a remap to fill. */
   c->binds[ACT_JUMP].btn = 0;   c->binds[ACT_JUMP].key = 32;      /* A / space */
   c->binds[ACT_SNEAK].btn = 1;  c->binds[ACT_SNEAK].key = 0x400000E1; /* B / left shift */
   c->binds[ACT_BREAK].btn = 10; c->binds[ACT_BREAK].key = 'e';    /* R1; mouse left too */
   c->binds[ACT_PLACE].btn = 9;  c->binds[ACT_PLACE].key = 'q';    /* L1; mouse right too */
-  c->binds[ACT_FLY].btn = 2;    c->binds[ACT_FLY].key = 'f';      /* X / f */
+  c->binds[ACT_FLY].btn = 3;    c->binds[ACT_FLY].key = 'f';      /* Y / f */
   c->binds[ACT_VIEW].btn = 4;   c->binds[ACT_VIEW].key = 'c';     /* SELECT / c */
   c->binds[ACT_PREV].btn = 13;  c->binds[ACT_PREV].key = 'z';     /* dpad: the block bar */
   c->binds[ACT_NEXT].btn = 14;  c->binds[ACT_NEXT].key = 'v';
   c->binds[ACT_MENU].btn = 6;   c->binds[ACT_MENU].key = 27;      /* START / esc */
   c->binds[ACT_HELP].btn = 7;   c->binds[ACT_HELP].key = 'h';     /* L3 stick click */
-  c->binds[ACT_INVENTORY].key = 'i'; /* keyboard only; the pad face is full, remap to taste */
+  c->binds[ACT_INVENTORY].btn = 2; c->binds[ACT_INVENTORY].key = 'i'; /* X / i */
   c->binds[ACT_QUIT].key = 'x';   /* keyboard only; device quits from the menu */
 }
 
@@ -342,12 +342,13 @@ bool cfg_write_template(const char *path) {
       "action_sneak = B, lshift\n"
       "action_break = R1, e\n"
       "action_place = L1, q\n"
-      "action_fly = X, f\n"
+      "action_fly = Y, f\n"
       "action_view = SELECT, c\n"
       "action_prev = dpad_left, z\n"
       "action_next = dpad_right, v\n"
       "action_menu = START, esc\n"
       "action_help = L3, h\n"
+      "action_inventory = X, i\n"
       "action_quit = none\n";
   return fox_write_file_atomic(path, tpl, strlen(tpl));
 }

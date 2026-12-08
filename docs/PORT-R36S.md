@@ -121,6 +121,11 @@ matches it opens the joystick raw and reads the ordinary Linux button and axis o
 as hat or as buttons. That path needs no database at all, which is also how an 8BitDo works
 on a desktop that has no controller db installed.
 
+The shell labels its face buttons against the kernel's numbering: the button printed `Y`
+arrives as number 2 and the one printed `X` as number 3. When CuteCraft opens a
+`play_joystick` raw it trades those two back, so in-game `X` and `Y` mean the buttons the
+shell marks - flight sits on the button printed `Y`, the inventory on the one printed `X`.
+
 ## Tuning when a preset is too slow
 
 Order matters: each step costs less than the previous one.
