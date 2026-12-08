@@ -1,6 +1,7 @@
 #include "renderer.h"
 #include "atlas.h"
 #include "cfg.h"
+#include "player.h"
 #include "font.h"
 #include "gl.h"
 #include "util.h"
@@ -99,15 +100,19 @@ void camera_from_player(Camera *cam, const vec3 head, float yaw, float pitch, bo
     cam->focus = v3add(head, m4_dir(yaw, pitch));
     return;
   }
-  /* The orbit turns with the look, pitch included, as it always has; the height
-     default is 0 so at neutral it sits exactly at first-person eye height. The
-     old 0.5 hung the camera at hip height, which read as a butt cam. */
+  /* The orbit turns with the look, pitch included, as it always has. The arc is
+     measured from the neutral pitch, so looking straight ahead puts the eye at
+     exactly the first-person height, and looking down still swings it up over
+     the shoulders. */
   vec3 back = m4_dir(yaw, pitch);
-  vec3 want = v3(head.x - back.x * orbit_dist, head.y + orbit_height - back.y * orbit_dist,
+  float arc = (sinf(pitch) - sinf(P_PITCH0)) * orbit_dist;
+  vec3 want = v3(head.x - back.x * orbit_dist, head.y + orbit_height - arc,
                  head.z - back.z * orbit_dist);
 
   /* pull the camera in when terrain or a building is in the way; water is not
-     in the way, it is something the fox swims through */
+     in the way, it is something the fox swims through. When the orbit hits a
+     wall or a pit rim the camera rises over the blocker instead of sitting
+     inside it, so the view stays over the fox's head like first person. */
   vec3 to_cam = v3sub(want, head);
   float dist = v3len(to_cam);
   if (dist > 0.01f) {
@@ -117,6 +122,7 @@ void camera_from_player(Camera *cam, const vec3 head, float yaw, float pitch, bo
       float allowed = v3len(v3sub(hit, head)) - 0.25f;
       if (allowed < 0.4f) allowed = 0.4f;
       want = v3ma(head, dir, allowed);
+      want.y = fox_maxf(want.y, hit.y + 0.35f);
     }
   }
   cam->eye = want;

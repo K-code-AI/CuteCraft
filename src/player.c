@@ -37,7 +37,7 @@ void player_init(Player *p, const World *w) {
   p->pos = v3(sp[0], sp[1], sp[2]);
   p->vel = v3(0, 0, 0);
   p->yaw = 0.6f;
-  p->pitch = -0.12f;
+  p->pitch = P_PITCH0;
   p->body_yaw = p->yaw;
   p->on_ground = false;
   p->flying = false;

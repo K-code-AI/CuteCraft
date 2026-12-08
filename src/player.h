@@ -13,6 +13,7 @@ extern const int k_hotbar_default[HOTBAR_SLOTS];
 #define P_HALF_W 0.31f
 #define P_HEIGHT 1.30f
 #define P_EYE 1.18f
+#define P_PITCH0 -0.12f /* the neutral look; the third-person orbit anchors here */
 #define P_REACH 6.0f
 
 typedef struct {
