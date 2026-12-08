@@ -40,6 +40,8 @@ typedef struct {
   bool test_sides;   /* NEW WORLD with the custom sides wound to the maximum */
   bool test_loadw;   /* open the LOAD WORLD page so headless shots can see it */
   bool test_inv;     /* open the inventory screen so headless shots can see it */
+  bool test_animals; /* line every species up on a deck so headless shots can compare rigs */
+  bool test_animals_close; /* --test-animals-close: same deck, camera at face height */
   int test_inv_tab;    /* --test-inv-tab N: open on category tab N */
   bool test_wood;         /* --test-wood: build the six-wood showcase near spawn */
   bool test_glass;        /* --test-glass: build the glass and pane showcase near spawn */
@@ -81,6 +83,8 @@ static void usage(const char *argv0) {
          "  --test-fx              break a block under the crosshair, to shot the chips\n"
          "  --test-menu            open the NEW WORLD page (with --test-kb, the keyboard)\n"
          "  --test-model           open the form picker\n"
+         "  --test-animals         line every species up near spawn for rig shots\n"
+         "  --test-animals-close   same deck, camera down at face height\n"
          "  --test-settings        open the Settings page\n"
          "  --test-settings-sub    Settings, inside the keybinds sub menu\n"
          "  --test-settings-page N Settings, inside group N (1 input .. 5 time)\n"
@@ -96,7 +100,8 @@ static void usage(const char *argv0) {
          "  --test-swing          open the demo gate and door with --test-build\n"
          "  --test-deco           build a lighting/decoration showcase near spawn\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox, 4 boar,\n"
-         "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl)\n"
+         "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl, 12 tiger,\n"
+         "                         13 white tiger)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
          "  --verbose\n",
          argv0);
@@ -169,6 +174,8 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-menu")) o->test_menu = true;
     else if (!strcmp(a, "--test-kb")) o->test_kb = true;
     else if (!strcmp(a, "--test-model")) o->test_model = true;
+    else if (!strcmp(a, "--test-animals")) o->test_animals = true;
+    else if (!strcmp(a, "--test-animals-close")) o->test_animals_close = true;
     else if (!strcmp(a, "--test-settings")) o->test_settings = true;
     else if (!strcmp(a, "--test-settings-sub")) o->test_settings_sub = true;
     else if (!strcmp(a, "--test-settings-page") && nxt) o->test_settings_page = atoi(nxt), i++;
@@ -342,6 +349,62 @@ static void build_veg_demo(Game *g) {
   g->player.vel = v3(0, 0, 0);
   g->player.yaw = g->cam.yaw = 0;
   g->player.pitch = g->cam.pitch = -0.12f;
+}
+
+/* Line every species up on a stone deck, frozen in place, so a headless shot can
+ * compare all the rigs side by side. */
+static void build_animals_demo(Game *g, bool close) {
+  World *w = &g->world;
+  int bx = (int)g->player.pos.x + 2, bz = (int)g->player.pos.z - 14;
+  int gy = 0;
+  for (int y = w->height - 1; y >= 0; --y)
+    if (k_blocks[world_get(w, bx, y, bz)].solid) {
+      gy = y;
+      break;
+    }
+  for (int dz = -2; dz <= 8; ++dz)
+    for (int dx = -3; dx <= 11; ++dx)
+      for (int y = gy + 2; y <= gy + 6; ++y) world_set(w, bx + dx, y, bz + dz, BLK_AIR);
+  for (int dz = 0; dz <= 6; ++dz)
+    for (int dx = -2; dx <= 10; ++dx) world_set(w, bx + dx, gy + 1, bz + dz, BLK_STONE);
+  static const Species row0[7] = {SPECIES_RABBIT, SPECIES_CHICKEN, SPECIES_DEER, SPECIES_FOX,
+                                  SPECIES_BOAR,   SPECIES_WOLF,    SPECIES_PANDA};
+  static const Species row1[7] = {SPECIES_DUCK, SPECIES_EAGLE, SPECIES_FISH, SPECIES_TURTLE,
+                                  SPECIES_AXOLOTL, SPECIES_TIGER, SPECIES_WHITE_TIGER};
+  Herd *h = &g->herd;
+  for (int i = 0; i < ANIMAL_POOL; ++i) h->list[i].active = false;
+  for (int i = 0; i < 14; ++i) {
+    Animal *a = &h->list[i];
+    int row = i / 7, k = i % 7;
+    float x = (float)bx + 0.8f + (float)k * 1.3f + (row ? 0.65f : 0.0f);
+    float z = (float)bz + 2.0f + (float)row * 2.0f;
+    a->active = true;
+    a->species = row ? row1[k] : row0[k];
+    a->pos = a->prev = v3(x, (float)gy + 2, z);
+    a->yaw = a->prev_yaw = a->heading = M_PI; /* face the camera */
+    a->vy = 0;
+    a->on_ground = true;
+    a->phase = 0;
+    a->speed = a->speed01 = 0;
+    a->head_pitch = 0;
+    a->state = ASTATE_IDLE;
+    a->state_t = 999;
+    a->scale = 1.0f;
+    a->fly_y = 0;
+    a->salt = (uint32_t)i * 7919u;
+  }
+  if (close) {
+    /* stand at the panda/tiger end, at face height, to judge eyes and occlusion */
+    g->player.pos = v3((float)bx + 8.6f, (float)gy + 2.1f, (float)bz + 6.4f);
+    g->player.vel = v3(0, 0, 0);
+    g->player.yaw = g->cam.yaw = 0;
+    g->player.pitch = g->cam.pitch = -0.08f;
+  } else {
+    g->player.pos = v3((float)bx + 5.0f, (float)gy + 3.5f, (float)bz + 10);
+    g->player.vel = v3(0, 0, 0);
+    g->player.yaw = g->cam.yaw = 0;
+    g->player.pitch = g->cam.pitch = -0.22f;
+  }
 }
 
 static void build_deco_demo(Game *g) {
@@ -688,6 +751,8 @@ int main(int argc, char **argv) {
     if (opt.test_wood && frame == 2 && game.state == FOX_PLAY) build_wood_demo(&game);
     if (opt.test_glass && frame == 2 && game.state == FOX_PLAY) build_glass_demo(&game);
     if (opt.test_veg && frame == 2 && game.state == FOX_PLAY) build_veg_demo(&game);
+    if ((opt.test_animals || opt.test_animals_close) && frame == 2 && game.state == FOX_PLAY)
+      build_animals_demo(&game, opt.test_animals_close);
     if (opt.test_mats && frame == 2 && game.state == FOX_PLAY) build_mats_demo(&game);
     if (opt.test_build && frame == 2 && game.state == FOX_PLAY) build_arch_demo(&game);
     if (opt.test_deco && frame == 2 && game.state == FOX_PLAY) build_deco_demo(&game);
