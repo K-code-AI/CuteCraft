@@ -350,7 +350,7 @@ bool input_pump(Intent *in) {
   in->look_x = lx * cfg.look_sens_x * g_dt + m_dx;
   in->look_y = ly * cfg.look_sens_y * g_dt + m_dy;
 
-  /* --- menu cursor: dpad or left stick on the pad, arrows and W/S on keys --- */
+  /* --- menu cursor: dpad or left stick on the pad, arrows or WASD on keys --- */
   bool nu = false, nd = false, nl = false, nr = false;
   if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_UP)) nu = true;
   if (pad_button(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) nd = true;
@@ -362,8 +362,8 @@ bool input_pump(Intent *in) {
   if (a1 <= -0.6f) nd = true;
   if (key_down(SDLK_UP) || key_down('w')) nu = true;
   if (key_down(SDLK_DOWN) || key_down('s')) nd = true;
-  if (key_down(SDLK_LEFT)) nl = true;
-  if (key_down(SDLK_RIGHT)) nr = true;
+  if (key_down(SDLK_LEFT) || key_down('a')) nl = true;
+  if (key_down(SDLK_RIGHT) || key_down('d')) nr = true;
   in->nav_up = nu && !g_nav_up;
   in->nav_down = nd && !g_nav_down;
   in->nav_left = nl && !g_nav_left;

@@ -54,8 +54,8 @@ devices — no mouse needed:
 
 | | Keyboard | R36S pad |
 | --- | --- | --- |
-| Move cursor | `↑` `↓` | D-pad up / down or left stick |
-| Change value (size, seed) | `←` `→` | D-pad left / right or left stick |
+| Move cursor | `↑` `↓` or `W` `S` | D-pad up / down or left stick |
+| Change value (size, seed) | `←` `→` or `A` `D` | D-pad left / right or left stick |
 | Confirm | `Enter` or `Space` | `A` |
 | Back | `Esc` or `Shift` | `B` |
 | Help overlay | `H` | Left stick click |
