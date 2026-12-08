@@ -68,8 +68,9 @@ typedef struct Renderer {
   GLuint quad_ibo;   /* shared 0,1,2 / 0,2,3 index list for every quad pass */
   int box_cap;
 
-  ChunkGpu *chunks; /* one per world chunk */
+  ChunkGpu *chunks; /* one per world chunk, indexed cz * gx + cx */
   int chunk_count;
+  int gx;           /* chunks across, so a chunk column maps to its slot */
 
   MeshScratch scratch;
   int uploads_this_frame;

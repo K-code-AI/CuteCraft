@@ -547,13 +547,7 @@ static bool stream_update(Game *g, int gen_budget, int mesh_budget, int max_r) {
         Chunk *c = world_chunk(w, cx, cz);
         if (c && c->has_mesh) {
           c->has_mesh = false;
-          int idx = chunk_index(w, cx, cz);
-          if (idx >= 0 && idx < g->rend.chunk_count && g->rend.chunks[idx].valid) {
-            GLuint v[4] = {g->rend.chunks[idx].vbo_s, g->rend.chunks[idx].ibo_s,
-                           g->rend.chunks[idx].vbo_w, g->rend.chunks[idx].ibo_w};
-            glDeleteBuffers(4, v);
-            memset(&g->rend.chunks[idx], 0, sizeof(ChunkGpu));
-          }
+          renderer_free_chunk(&g->rend, cx, cz);
         }
       }
     }

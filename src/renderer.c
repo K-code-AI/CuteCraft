@@ -175,6 +175,7 @@ bool renderer_init(Renderer *r, const World *w) {
   glBufferData(GL_ARRAY_BUFFER, (GLsizeiptr)(r->box_cap * 24 * sizeof(QuadVertex)), NULL,
                GL_DYNAMIC_DRAW);
 
+  r->gx = w->gx;
   r->chunk_count = w->gx * w->gz;
   r->chunks = (ChunkGpu *)calloc((size_t)r->chunk_count, sizeof(ChunkGpu));
   mesh_scratch_init(&r->scratch);
@@ -223,7 +224,7 @@ MeshScratch *renderer_scratch(Renderer *r) { return &r->scratch; }
 
 void renderer_free_chunk(Renderer *r, int cx, int cz) {
   if (!r->chunks || cx < 0 || cz < 0) return;
-  int idx = cz * CHUNK_XZ + cx;
+  int idx = cz * r->gx + cx; /* the slot renderer_upload_chunk wrote */
   if (idx < 0 || idx >= r->chunk_count || !r->chunks[idx].valid) return;
   ChunkGpu *g = &r->chunks[idx];
   GLuint v[6] = {g->vbo_s, g->ibo_s, g->vbo_w, g->ibo_w, g->vbo_g, g->ibo_g};

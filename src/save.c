@@ -570,13 +570,9 @@ void save_apply(Game *g, const SaveGame *s) {
   }
   g->player.sel = s->sel;
 
-  /* Every chunk has to be meshed again: one far from the player may already sit
-   * on the GPU built from raw terrain, without its saved edit. */
-  for (int cz = 0; cz < g->world.gz; ++cz)
-    for (int cx = 0; cx < g->world.gx; ++cx) {
-      renderer_free_chunk(&g->rend, cx, cz);
-      Chunk *c = world_chunk(&g->world, cx, cz);
-      if (c && c->gen) c->dirty = 1;
-    }
+  /* No remesh pass is needed here: every caller applies a save to a world that
+   * was just rebuilt, so nothing is generated or meshed yet. The edits above
+   * ride in the delta log and world_apply_edits replays them the moment each
+   * chunk generates, edits and raw terrain alike. */
   player_update_target(&g->player, &g->world);
 }
