@@ -283,7 +283,7 @@ static void build_arch_demo(Game *g) {
       gy = y;
       break;
     }
-  for (int dz = 0; dz <= 7; ++dz)
+  for (int dz = 0; dz <= 9; ++dz)
     for (int dx = -1; dx <= 11; ++dx) world_set(w, bx + dx, gy + 1, bz + dz, BLK_STONE);
   /* row A: slab, wall, pillar, column, slab */
   world_set(w, bx + 0, gy + 2, bz + 1, BLK_STONE_SLAB);
@@ -313,6 +313,20 @@ static void build_arch_demo(Game *g) {
   world_set(w, bx + 10, gy + 2, bz + 7, BLK_STONE_WALL);
   world_set(w, bx + 10, gy + 2, bz + 6, BLK_DOOR_OPEN);
   world_set(w, bx + 10, gy + 3, bz + 6, BLK_DOOR_OPEN);
+  /* row D: the slab and stair combinations that used to leave see-through
+   * holes where a half-high neighbour culled a whole face */
+  world_set(w, bx + 0, gy + 2, bz + 8, BLK_STONE_SLAB);
+  world_set(w, bx + 0, gy + 3, bz + 8, BLK_STONE_SLAB); /* stacked slabs */
+  world_set(w, bx + 2, gy + 2, bz + 8, BLK_STONE_SLAB);
+  world_set(w, bx + 2, gy + 3, bz + 8, BLK_STONE_STAIRS); /* stair over slab */
+  world_set(w, bx + 4, gy + 2, bz + 8, BLK_STONE_STAIRS);
+  world_set(w, bx + 5, gy + 2, bz + 8, BLK_STONE_SLAB); /* stair rising into slab */
+  world_set(w, bx + 7, gy + 2, bz + 8, BLK_OAK_STAIR);
+  world_set(w, bx + 7, gy + 2, bz + 9, BLK_OAK_STAIR); /* two-wide run */
+  world_set(w, bx + 8, gy + 2, bz + 8, BLK_STONE);
+  world_set(w, bx + 8, gy + 2, bz + 9, BLK_STONE); /* wall both rise into */
+  world_set(w, bx + 9, gy + 2, bz + 8, BLK_STONE_SLAB);
+  world_set(w, bx + 9, gy + 3, bz + 8, BLK_GLASS_PANE); /* pane over slab */
   s_abx = bx; s_aby = gy; s_abz = bz;
   g->player.pos = v3((float)bx + 5, (float)gy + 4.4f, (float)bz + 11);
   g->player.vel = v3(0, 0, 0);
@@ -415,7 +429,7 @@ static void build_deco_demo(Game *g) {
   World *w = &g->world;
   int bx = (int)g->player.pos.x + 4, bz = (int)g->player.pos.z;
   int gy = (int)g->player.pos.y - 3;
-  for (int dz = 0; dz <= 4; ++dz)
+  for (int dz = 0; dz <= 6; ++dz)
     for (int dx = -1; dx <= 6; ++dx) world_set(w, bx + dx, gy + 1, bz + dz, BLK_STONE);
   for (int dx = 0; dx <= 3; ++dx) world_set(w, bx + dx, gy + 2, bz + 1, BLK_STONE_WALL);
   world_set(w, bx + 1, gy + 2, bz + 2, BLK_PAINTING);
