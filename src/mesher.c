@@ -849,6 +849,226 @@ static bool mesh_fence(const World *w, MeshList *dst, int wx, int y, int wz, int
   return ok;
 }
 
+/* --------------------------------------------------------------- bounds */
+
+/* The drawn geometry of a shape as axis-aligned boxes inside the cell, in
+ * mesher order {x0,x1,y0,y1,z0,z1}. The selection outline draws one wire
+ * frame per box so it fits what is actually there instead of the whole cell,
+ * and the targeting ray tests the same boxes so a rug is only hit from above
+ * and a lantern only where its body is. Neighbour-derived shapes (pane,
+ * stair, fence, vine, gate, door, painting) read the world like the mesher
+ * does, so the bounds always match the geometry that was built.
+ * Returns the number of boxes written, 1..SHAPE_BOUNDS_MAX. */
+int world_shape_bounds(const World *w, int x, int y, int z, Block self,
+                       float out[SHAPE_BOUNDS_MAX][6]) {
+  const BlockInfo *bi = &k_blocks[self];
+  static const int sides[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
+  int n = 0;
+  switch (bi->shape) {
+  case SHAPE_CROSS: {
+    TuftSpec sp = tuft_spec(bi->tile[FACE_YP]);
+    float h = sp.h * 1.22f; /* tallest blade a tuft can throw */
+    if (h > 1.0f) h = 1.0f;
+    out[n][0] = 0.05f; out[n][1] = 0.95f;
+    out[n][2] = 0.0f;  out[n][3] = h;
+    out[n][4] = 0.05f; out[n][5] = 0.95f;
+    return ++n;
+  }
+  case SHAPE_TORCH: {
+    TorchSpec sp = torch_spec(bi->tile[FACE_YP]);
+    out[n][0] = 0.5f - sp.hw; out[n][1] = 0.5f + sp.hw;
+    out[n][2] = 0.0f;         out[n][3] = sp.body_h;
+    out[n][4] = 0.5f - sp.hw; out[n][5] = 0.5f + sp.hw;
+    ++n;
+    out[n][0] = 0.5f - sp.fw; out[n][1] = 0.5f + sp.fw;
+    out[n][2] = sp.f0;        out[n][3] = sp.f1;
+    out[n][4] = 0.5f - sp.fw; out[n][5] = 0.5f + sp.fw;
+    return ++n;
+  }
+  case SHAPE_PANE: {
+    bool connX = world_get(w, x + 1, y, z) == self || world_get(w, x - 1, y, z) == self;
+    bool connZ = world_get(w, x, y, z + 1) == self || world_get(w, x, y, z - 1) == self;
+    bool thinZ = connX || !connZ;
+    float t0 = 0.5f - PANE_T * 0.5f, t1 = 0.5f + PANE_T * 0.5f;
+    if (thinZ) {
+      out[n][0] = 0; out[n][1] = 1; out[n][2] = 0; out[n][3] = 1;
+      out[n][4] = t0; out[n][5] = t1;
+    } else {
+      out[n][0] = t0; out[n][1] = t1; out[n][2] = 0; out[n][3] = 1;
+      out[n][4] = 0; out[n][5] = 1;
+    }
+    return ++n;
+  }
+  case SHAPE_STAIR: {
+    int rise = world_stair_rise(w, x, y, z, self);
+    out[n][0] = 0; out[n][1] = 1; out[n][2] = 0; out[n][3] = SLAB_H;
+    out[n][4] = 0; out[n][5] = 1;
+    ++n;
+    if (rise == FACE_XP) {
+      out[n][0] = 0.5f; out[n][1] = 1.0f;
+    } else if (rise == FACE_XM) {
+      out[n][0] = 0.0f; out[n][1] = 0.5f;
+    } else {
+      out[n][0] = 0.0f; out[n][1] = 1.0f;
+    }
+    if (rise == FACE_ZP) {
+      out[n][4] = 0.5f; out[n][5] = 1.0f;
+    } else if (rise == FACE_ZM) {
+      out[n][4] = 0.0f; out[n][5] = 0.5f;
+    } else {
+      out[n][4] = 0.0f; out[n][5] = 1.0f;
+    }
+    out[n][2] = SLAB_H; out[n][3] = 1.0f;
+    return ++n;
+  }
+  case SHAPE_FENCE: {
+    float p0 = 0.5f - POST_W * 0.5f, p1 = 0.5f + POST_W * 0.5f;
+    float r0 = 0.5f - RAIL_T * 0.5f, r1 = 0.5f + RAIL_T * 0.5f;
+    out[n][0] = p0; out[n][1] = p1; out[n][2] = 0; out[n][3] = 1;
+    out[n][4] = p0; out[n][5] = p1;
+    ++n;
+    static const float bands[2] = {RAIL_LO, RAIL_HI};
+    for (int s = 0; s < 4 && n + 2 <= SHAPE_BOUNDS_MAX; ++s) {
+      int f = sides[s];
+      Block nb = world_get(w, x + face_delta[f][0], y, z + face_delta[f][2]);
+      if (!(nb == self || k_blocks[nb].solid)) continue;
+      for (int bnd = 0; bnd < 2; ++bnd) {
+        if (f == FACE_XP) {
+          out[n][0] = p1; out[n][1] = 1; out[n][4] = r0; out[n][5] = r1;
+        } else if (f == FACE_XM) {
+          out[n][0] = 0; out[n][1] = p0; out[n][4] = r0; out[n][5] = r1;
+        } else if (f == FACE_ZP) {
+          out[n][0] = r0; out[n][1] = r1; out[n][4] = p1; out[n][5] = 1;
+        } else {
+          out[n][0] = r0; out[n][1] = r1; out[n][4] = 0; out[n][5] = p0;
+        }
+        out[n][2] = bands[bnd]; out[n][3] = bands[bnd] + RAIL_T;
+        ++n;
+      }
+    }
+    return n;
+  }
+  case SHAPE_VINE: {
+    for (int s = 0; s < 4 && n < SHAPE_BOUNDS_MAX; ++s) {
+      int f = sides[s];
+      Block nb = world_get(w, x + face_delta[f][0], y, z + face_delta[f][2]);
+      if (nb == self || !k_blocks[nb].solid) continue;
+      /* the strand quad lies on the host face, nudged off it by 0.04 */
+      if (f == FACE_XP) { out[n][0] = 0.96f; out[n][1] = 1.0f; }
+      else if (f == FACE_XM) { out[n][0] = 0.0f; out[n][1] = 0.04f; }
+      else { out[n][0] = 0.0f; out[n][1] = 1.0f; }
+      if (f == FACE_ZP) { out[n][4] = 0.96f; out[n][5] = 1.0f; }
+      else if (f == FACE_ZM) { out[n][4] = 0.0f; out[n][5] = 0.04f; }
+      else { out[n][4] = 0.0f; out[n][5] = 1.0f; }
+      out[n][2] = 0.0f; out[n][3] = 1.0f;
+      ++n;
+    }
+    if (n == 0) { /* nothing to hang on: still show something to target */
+      out[n][0] = 0.1f; out[n][1] = 0.9f; out[n][2] = 0; out[n][3] = 1;
+      out[n][4] = 0.1f; out[n][5] = 0.9f;
+      ++n;
+    }
+    return n;
+  }
+  case SHAPE_POT:
+    out[n][0] = 0.5f - POT_R; out[n][1] = 0.5f + POT_R;
+    out[n][2] = 0.0f;         out[n][3] = POT_H;
+    out[n][4] = 0.5f - POT_R; out[n][5] = 0.5f + POT_R;
+    return ++n;
+  case SHAPE_WALL:
+    out[n][0] = 0.22f; out[n][1] = 0.78f; out[n][2] = 0;    out[n][3] = 0.82f;
+    out[n][4] = 0.22f; out[n][5] = 0.78f;
+    ++n;
+    out[n][0] = 0.12f; out[n][1] = 0.88f; out[n][2] = 0.82f; out[n][3] = 1.0f;
+    out[n][4] = 0.12f; out[n][5] = 0.88f;
+    return ++n;
+  case SHAPE_PILLAR:
+    out[n][0] = 0.25f; out[n][1] = 0.75f; out[n][2] = 0;    out[n][3] = 0.88f;
+    out[n][4] = 0.25f; out[n][5] = 0.75f;
+    ++n;
+    out[n][0] = 0.15f; out[n][1] = 0.85f; out[n][2] = 0.88f; out[n][3] = 1.0f;
+    out[n][4] = 0.15f; out[n][5] = 0.85f;
+    return ++n;
+  case SHAPE_GATE: {
+    bool open = self == BLK_GATE_OPEN;
+    bool ax = orient_along_x(w, x, y, z);
+    if (!open) {
+      if (ax) { out[n][0] = 0.05f; out[n][1] = 0.95f; out[n][4] = 0.44f; out[n][5] = 0.56f; }
+      else    { out[n][0] = 0.44f; out[n][1] = 0.56f; out[n][4] = 0.05f; out[n][5] = 0.95f; }
+    } else if (ax) {
+      out[n][0] = 0.08f; out[n][1] = 0.16f; out[n][4] = 0.1f; out[n][5] = 0.9f;
+    } else {
+      out[n][0] = 0.1f; out[n][1] = 0.9f; out[n][4] = 0.08f; out[n][5] = 0.16f;
+    }
+    out[n][2] = 0; out[n][3] = 0.85f;
+    return ++n;
+  }
+  case SHAPE_DOOR: {
+    bool open = self == BLK_DOOR_OPEN;
+    bool ax = orient_along_x(w, x, y, z);
+    if (!open) {
+      if (ax) { out[n][0] = 0.02f; out[n][1] = 0.98f; out[n][4] = 0.44f; out[n][5] = 0.56f; }
+      else    { out[n][0] = 0.44f; out[n][1] = 0.56f; out[n][4] = 0.02f; out[n][5] = 0.98f; }
+    } else if (ax) {
+      out[n][0] = 0.08f; out[n][1] = 0.22f; out[n][4] = 0.05f; out[n][5] = 0.95f;
+    } else {
+      out[n][0] = 0.05f; out[n][1] = 0.95f; out[n][4] = 0.08f; out[n][5] = 0.22f;
+    }
+    out[n][2] = 0; out[n][3] = 1.0f;
+    return ++n;
+  }
+  case SHAPE_LAMP:
+    if (self == BLK_HANGING_LANTERN) {
+      out[n][0] = 0.47f; out[n][1] = 0.53f; out[n][2] = 0.72f; out[n][3] = 1.0f;
+      out[n][4] = 0.47f; out[n][5] = 0.53f;
+      ++n;
+      out[n][0] = 0.30f; out[n][1] = 0.70f; out[n][2] = 0.28f; out[n][3] = 0.72f;
+      out[n][4] = 0.30f; out[n][5] = 0.70f;
+      return ++n;
+    }
+    if (self == BLK_STREET_LAMP) {
+      out[n][0] = 0.45f; out[n][1] = 0.55f; out[n][2] = 0;    out[n][3] = 0.78f;
+      out[n][4] = 0.45f; out[n][5] = 0.55f;
+      ++n;
+      out[n][0] = 0.28f; out[n][1] = 0.72f; out[n][2] = 0.78f; out[n][3] = 1.0f;
+      out[n][4] = 0.28f; out[n][5] = 0.72f;
+      return ++n;
+    }
+    out[n][0] = 0.30f; out[n][1] = 0.70f; out[n][2] = 0;    out[n][3] = 0.08f;
+    out[n][4] = 0.30f; out[n][5] = 0.70f;
+    ++n;
+    out[n][0] = 0.26f; out[n][1] = 0.74f; out[n][2] = 0.08f; out[n][3] = 0.72f;
+    out[n][4] = 0.26f; out[n][5] = 0.74f;
+    return ++n;
+  case SHAPE_CARPET:
+    out[n][0] = 0; out[n][1] = 1; out[n][2] = 0; out[n][3] = 0.08f;
+    out[n][4] = 0; out[n][5] = 1;
+    return ++n;
+  case SHAPE_PAINT: {
+    int f = FACE_ZP;
+    for (int si = 0; si < 4; ++si) {
+      Block nb = world_get(w, x + face_delta[sides[si]][0], y, z + face_delta[sides[si]][2]);
+      if (nb != self && k_blocks[nb].solid) { f = sides[si]; break; }
+    }
+    if (f == FACE_XP || f == FACE_XM) {
+      out[n][0] = f == FACE_XP ? 0.94f : 0.02f;
+      out[n][1] = f == FACE_XP ? 0.98f : 0.06f;
+      out[n][4] = 0.06f; out[n][5] = 0.94f;
+    } else {
+      out[n][0] = 0.06f; out[n][1] = 0.94f;
+      out[n][4] = f == FACE_ZP ? 0.94f : 0.02f;
+      out[n][5] = f == FACE_ZP ? 0.98f : 0.06f;
+    }
+    out[n][2] = 0.06f; out[n][3] = 0.94f;
+    return ++n;
+  }
+  default: /* FULL and anything new: the whole cell */
+    out[n][0] = 0; out[n][1] = 1; out[n][2] = 0; out[n][3] = 1;
+    out[n][4] = 0; out[n][5] = 1;
+    return ++n;
+  }
+}
+
 /* --------------------------------------------------------------- chunk */
 
 bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {

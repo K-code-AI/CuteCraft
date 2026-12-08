@@ -4,6 +4,7 @@
 #include "cfg.h"
 #include "font.h"
 #include "input.h"
+#include "mesher.h"
 #include "rigs.h"
 #include "save.h"
 #include "util.h"
@@ -2120,9 +2121,15 @@ void game_draw(Game *g) {
     float dx = (float)g->player.tx + 0.5f - eye.x;
     float dy = (float)g->player.ty + 0.5f - eye.y;
     float dz = (float)g->player.tz + 0.5f - eye.z;
-    if (dx * dx + dy * dy + dz * dz > 1.44f)
+    if (dx * dx + dy * dy + dz * dz > 1.44f) {
+      /* One outline frame per box the shape is drawn from, so a slab, a
+         fence or a lantern gets an outline that fits it. */
+      static float hbounds[SHAPE_BOUNDS_MAX][6];
+      int hn = world_shape_bounds(&g->world, g->player.tx, g->player.ty, g->player.tz,
+                                  g->player.target, hbounds);
       renderer_draw_highlight(&g->rend, &vp, &cam.eye, &sky, g->player.tx, g->player.ty,
-                              g->player.tz);
+                              g->player.tz, &hbounds[0][0], hn);
+    }
   }
 
   /* The wash goes under the HUD so the clock and hotbar stay crisp above it. */

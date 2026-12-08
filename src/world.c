@@ -1,5 +1,6 @@
 #include "world.h"
 #include "atlas.h"
+#include "mesher.h"
 #include "noise.h"
 #include "util.h"
 
@@ -790,6 +791,43 @@ bool world_neighbours_ready(const World *w, int cx, int cz) {
 
 static inline bool ray_hit_block(Block b) { return b != BLK_AIR; }
 
+/* Slab test: does the segment [t0,t1] of the ray cross the box? On a hit,
+ * writes the entry distance and the axis it entered on (-1 when the origin
+ * is already inside the box, which keeps the zero normal of a cube hit). */
+static bool ray_box_enter(vec3 o, vec3 d, float t0, float t1, const float b[6],
+                          float *tenter, int *axis) {
+  float oc[3] = {o.x, o.y, o.z};
+  float dc[3] = {d.x, d.y, d.z};
+  float lo = t0, hi = t1;
+  int ax = -1;
+  for (int i = 0; i < 3; ++i) {
+    float b0 = b[i * 2], b1 = b[i * 2 + 1];
+    if (fabsf(dc[i]) < 1e-9f) {
+      if (oc[i] < b0 || oc[i] > b1) return false;
+      continue;
+    }
+    float inv = 1.0f / dc[i];
+    float ta = (b0 - oc[i]) * inv;
+    float tb = (b1 - oc[i]) * inv;
+    if (ta > tb) {
+      float tmp = ta;
+      ta = tb;
+      tb = tmp;
+    }
+    if (ta > lo) {
+      lo = ta;
+      ax = i;
+    }
+    if (tb < hi) hi = tb;
+    if (lo > hi) return false;
+  }
+  if (lo < t0) lo = t0;
+  if (hi < t0 || lo > t1) return false;
+  *tenter = lo;
+  *axis = ax;
+  return true;
+}
+
 Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit,
                            vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz,
                            bool ignore_water) {
@@ -827,23 +865,62 @@ Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist
   for (int steps = 0; steps < 256; ++steps) {
     Block b = world_get(w, ix, iy, iz);
     if (ray_hit_block(b) && !(ignore_water && b == BLK_WATER)) {
-      if (hit) {
-        hit->x = origin.x + d.x * t;
-        hit->y = origin.y + d.y * t;
-        hit->z = origin.z + d.z * t;
+      if (k_blocks[b].shape == SHAPE_FULL) {
+        if (hit) {
+          hit->x = origin.x + d.x * t;
+          hit->y = origin.y + d.y * t;
+          hit->z = origin.z + d.z * t;
+        }
+        vec3 n = v3(0, 0, 0);
+        if (face == 0) n.x = (float)-sx;
+        else if (face == 1) n.y = (float)-sy;
+        else if (face == 2) n.z = (float)-sz;
+        if (normal) *normal = n;
+        if (bx) *bx = ix;
+        if (by) *by = iy;
+        if (bz) *bz = iz;
+        if (nx) *nx = (int)(n.x);
+        if (ny) *ny = (int)(n.y);
+        if (nz) *nz = (int)(n.z);
+        return b;
       }
-      vec3 n = v3(0, 0, 0);
-      if (face == 0) n.x = (float)-sx;
-      else if (face == 1) n.y = (float)-sy;
-      else if (face == 2) n.z = (float)-sz;
-      if (normal) *normal = n;
-      if (bx) *bx = ix;
-      if (by) *by = iy;
-      if (bz) *bz = iz;
-      if (nx) *nx = (int)(n.x);
-      if (ny) *ny = (int)(n.y);
-      if (nz) *nz = (int)(n.z);
-      return b;
+      /* Non-cube shapes: the ray has to cross the drawn geometry, not just
+       * the cell, so a rug is only targeted from above and a lantern only
+       * where its body is. The boxes come from the mesher, so they always
+       * match what was built for this cell. */
+      float t_next = fminf(fminf(tmax_x, tmax_y), tmax_z);
+      float bnds[SHAPE_BOUNDS_MAX][6];
+      int nbox = world_shape_bounds(w, ix, iy, iz, b, bnds);
+      for (int i = 0; i < nbox; ++i) {
+        float wb[6];
+        for (int k = 0; k < 6; ++k) wb[k] = bnds[i][k];
+        wb[0] += (float)ix; wb[1] += (float)ix;
+        wb[2] += (float)iy; wb[3] += (float)iy;
+        wb[4] += (float)iz; wb[5] += (float)iz;
+        float tent = 0.0f;
+        int axis = -1;
+        if (ray_box_enter(origin, d, t, t_next, wb, &tent, &axis)) {
+          if (hit) {
+            hit->x = origin.x + d.x * tent;
+            hit->y = origin.y + d.y * tent;
+            hit->z = origin.z + d.z * tent;
+          }
+          vec3 n = v3(0, 0, 0);
+          if (axis == 0) n.x = (d.x > 0) ? -1.0f : 1.0f;
+          else if (axis == 1) n.y = (d.y > 0) ? -1.0f : 1.0f;
+          else if (axis == 2) n.z = (d.z > 0) ? -1.0f : 1.0f;
+          if (normal) *normal = n;
+          if (bx) *bx = ix;
+          if (by) *by = iy;
+          if (bz) *bz = iz;
+          if (nx) *nx = (int)(n.x);
+          if (ny) *ny = (int)(n.y);
+          if (nz) *nz = (int)(n.z);
+          return b;
+        }
+      }
+      /* The ray passed through the cell without touching the shape: keep
+       * marching instead of stopping on empty space. */
     }
     if (tmax_x < tmax_y && tmax_x < tmax_z) {
       t = tmax_x;

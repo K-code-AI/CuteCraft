@@ -97,9 +97,11 @@ void renderer_boxes_reset(Renderer *r);
 bool renderer_box(Renderer *r, const BoxInst *b);
 int renderer_draw_boxes(Renderer *r, const mat4 *mvp, const vec3 *eye, const Sky *sky);
 
-/* Wire cube around a targeted voxel. */
+/* Wire outline around a targeted voxel, one frame per shape box. `boxes` is
+   a world_shape_bounds list ({x0,x1,y0,y1,z0,z1} cell-local, nbox rows);
+   NULL draws the unit cube. */
 int renderer_draw_highlight(Renderer *r, const mat4 *mvp, const vec3 *eye, const Sky *sky, int bx,
-                            int by, int bz);
+                            int by, int bz, const float *boxes, int nbox);
 
 GLuint renderer_atlas(const Renderer *r);
 GLuint renderer_font(const Renderer *r);

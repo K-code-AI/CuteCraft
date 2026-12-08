@@ -38,4 +38,15 @@ void mesh_scratch_reset(MeshScratch *s);
 /* Builds one chunk. Returns false when nothing to draw. */
 bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out);
 
+/* Most boxes a single shape can need: a fence post plus two rails on each
+ * of its four connected sides. */
+#define SHAPE_BOUNDS_MAX 10
+
+/* The drawn geometry of one block as axis-aligned boxes inside its cell,
+ * each {x0,x1,y0,y1,z0,z1} in cell-local space. Used for the selection
+ * outline and for ray targeting, so both fit the shape instead of the
+ * whole cell. Returns the number of boxes written (1..SHAPE_BOUNDS_MAX). */
+int world_shape_bounds(const World *w, int x, int y, int z, Block self,
+                       float out[SHAPE_BOUNDS_MAX][6]);
+
 #endif /* FOX_MESHER_H */

@@ -661,13 +661,20 @@ bool renderer_box(Renderer *r, const BoxInst *b) {
   float u0, v0, u1, v1;
   atlas_tile_uv(b->tile, &u0, &v0, &u1, &v1);
   float cs = cosf(b->yaw), sn = sinf(b->yaw);
+  /* Pitch first (around the local x axis), then yaw, matching the order the
+   * rigs tilt head parts: without the pitch here a tilted head would only
+   * slide its boxes along an arc and the parts would shear against each
+   * other instead of turning as one. */
+  float cp = cosf(b->pitch), sp = sinf(b->pitch);
 
   float px[8], py[8], pz[8];
   for (int i = 0; i < 8; ++i) {
-    float lx = k_box_local[i][0] * b->hx, lz = k_box_local[i][2] * b->hz;
-    px[i] = b->x + (lx * cs - lz * sn);
-    pz[i] = b->z + (lx * sn + lz * cs);
-    py[i] = b->y + k_box_local[i][1] * b->hy;
+    float lx = k_box_local[i][0] * b->hx;
+    float ly = k_box_local[i][1] * b->hy, lz = k_box_local[i][2] * b->hz;
+    float ry = ly * cp - lz * sp, rz = ly * sp + lz * cp;
+    px[i] = b->x + (lx * cs - rz * sn);
+    pz[i] = b->z + (lx * sn + rz * cs);
+    py[i] = b->y + ry;
   }
 
   for (int f = 0; f < 6; ++f) {
@@ -725,53 +732,76 @@ int renderer_draw_boxes(Renderer *r, const mat4 *mvp, const vec3 *eye, const Sky
    A line is one pixel wide on every GLES2 device that matters and cannot be widened
    portably, which left the target block barely marked; a ribbon is a pair of
    triangles stretched along each cube edge and pushed out toward the eye, so its
-   width on screen stays readable at any distance. */
+   width on screen stays readable at any distance.
+   `boxes` is a list of {x0,x1,y0,y1,z0,z1} cell-local extents from
+   world_shape_bounds, one wire frame per box, so a slab, a fence or a lantern
+   gets an outline that fits the drawn shape instead of the whole cell. NULL or
+   nbox 0 falls back to the unit cube. */
 int renderer_draw_highlight(Renderer *r, const mat4 *mvp, const vec3 *eye, const Sky *sky, int bx,
-                            int by, int bz) {
-  static QuadVertex quads[72]; /* 12 edges x 2 triangles x 3 corners */
+                            int by, int bz, const float *boxes, int nbox) {
+  static QuadVertex quads[SHAPE_BOUNDS_MAX * 72]; /* 12 edges x 2 triangles x 3 corners */
   static const int e[12][2] = {{0, 1}, {1, 3}, {3, 2}, {2, 0}, {4, 5}, {5, 7},
                                {7, 6}, {6, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
   static const float cp[8][3] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {1, 1, 0},
                                  {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}};
   const float hw = 0.013f; /* ribbon half width in blocks */
+  const float pad = 0.002f;
   vec3 base = v3((float)bx, (float)by, (float)bz);
+  if (nbox < 1 || nbox > SHAPE_BOUNDS_MAX) nbox = 1;
 
   int n = 0;
-  for (int i = 0; i < 12; ++i) {
-    vec3 a = v3add(base, v3scale(v3(cp[e[i][0]][0], cp[e[i][0]][1], cp[e[i][0]][2]), 1.004f));
-    vec3 b = v3add(base, v3scale(v3(cp[e[i][1]][0], cp[e[i][1]][1], cp[e[i][1]][2]), 1.004f));
-    a = v3sub(a, v3(0.002f, 0.002f, 0.002f));
-    b = v3sub(b, v3(0.002f, 0.002f, 0.002f));
+  for (int bi = 0; bi < nbox; ++bi) {
+    const float *b = boxes ? &boxes[bi * 6] : NULL;
+    /* corner extent along each axis: min and max of this box */
+    float lo[3], hi[3];
+    if (b) {
+      lo[0] = b[0]; hi[0] = b[1];
+      lo[1] = b[2]; hi[1] = b[3];
+      lo[2] = b[4]; hi[2] = b[5];
+    } else {
+      lo[0] = lo[1] = lo[2] = 0.0f;
+      hi[0] = hi[1] = hi[2] = 1.0f;
+    }
+    for (int i = 0; i < 12; ++i) {
+      vec3 a = v3add(base,
+                     v3(lo[0] + (cp[e[i][0]][0] ? hi[0] - lo[0] : 0.0f) - pad,
+                        lo[1] + (cp[e[i][0]][1] ? hi[1] - lo[1] : 0.0f) - pad,
+                        lo[2] + (cp[e[i][0]][2] ? hi[2] - lo[2] : 0.0f) - pad));
+      vec3 bpt = v3add(base,
+                       v3(lo[0] + (cp[e[i][1]][0] ? hi[0] - lo[0] : 0.0f) - pad,
+                          lo[1] + (cp[e[i][1]][1] ? hi[1] - lo[1] : 0.0f) - pad,
+                          lo[2] + (cp[e[i][1]][2] ? hi[2] - lo[2] : 0.0f) - pad));
 
-    /* The ribbon faces the eye: push its corners out along the edge-to-eye
-       direction so it never turns edge-on and vanishes. */
-    vec3 mid = v3scale(v3add(a, b), 0.5f);
-    vec3 to_eye = v3norm(v3sub(*eye, mid));
-    vec3 dir = v3norm(v3sub(b, a));
-    vec3 side = v3norm(v3cross(dir, to_eye));
-    vec3 off = v3scale(side, hw);
-    /* A ribbon seen exactly along its own length has no area; nudge the
-       endpoints along the edge so the two end caps keep some width. */
-    vec3 ext = v3scale(dir, hw * 0.5f);
+      /* The ribbon faces the eye: push its corners out along the edge-to-eye
+         direction so it never turns edge-on and vanishes. */
+      vec3 mid = v3scale(v3add(a, bpt), 0.5f);
+      vec3 to_eye = v3norm(v3sub(*eye, mid));
+      vec3 dir = v3norm(v3sub(bpt, a));
+      vec3 side = v3norm(v3cross(dir, to_eye));
+      vec3 off = v3scale(side, hw);
+      /* A ribbon seen exactly along its own length has no area; nudge the
+         endpoints along the edge so the two end caps keep some width. */
+      vec3 ext = v3scale(dir, hw * 0.5f);
 
-    static const int order[6][2] = {{-1, -1}, {-1, 1}, {1, 1}, {-1, -1}, {1, 1}, {1, -1}};
-    for (int k = 0; k < 6; ++k) {
-      QuadVertex *mv = &quads[n++];
-      vec3 p = order[k][0] < 0 ? a : b;
-      p = v3add(p, v3scale(ext, (float)order[k][0]));
-      p = v3add(p, v3scale(off, (float)order[k][1]));
-      mv->x = p.x;
-      mv->y = p.y;
-      mv->z = p.z;
-      /* the centre texel of the solid white tile (atlas pixel 0 is the red
-         tile, so the old 0.5/ATLAS_PX shortcut read red, not white) */
-      float hu0, hv0, hu1, hv1;
-      atlas_tile_uv(TL_WHITE, &hu0, &hv0, &hu1, &hv1);
-      mv->u = (hu0 + hu1) * 0.5f;
-      mv->v = (hv0 + hv1) * 0.5f;
-      mv->shade = 1.0f;
-      mv->r = mv->g = mv->b = 0.02f;
-      mv->a = 0.55f;
+      static const int order[6][2] = {{-1, -1}, {-1, 1}, {1, 1}, {-1, -1}, {1, 1}, {1, -1}};
+      for (int k = 0; k < 6; ++k) {
+        QuadVertex *mv = &quads[n++];
+        vec3 p = order[k][0] < 0 ? a : bpt;
+        p = v3add(p, v3scale(ext, (float)order[k][0]));
+        p = v3add(p, v3scale(off, (float)order[k][1]));
+        mv->x = p.x;
+        mv->y = p.y;
+        mv->z = p.z;
+        /* the centre texel of the solid white tile (atlas pixel 0 is the red
+           tile, so the old 0.5/ATLAS_PX shortcut read red, not white) */
+        float hu0, hv0, hu1, hv1;
+        atlas_tile_uv(TL_WHITE, &hu0, &hv0, &hu1, &hv1);
+        mv->u = (hu0 + hu1) * 0.5f;
+        mv->v = (hv0 + hv1) * 0.5f;
+        mv->shade = 1.0f;
+        mv->r = mv->g = mv->b = 0.02f;
+        mv->a = 0.55f;
+      }
     }
   }
 
