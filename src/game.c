@@ -937,8 +937,10 @@ void game_draw(Game *g) {
 
   /* The outline is skipped for a voxel the camera is standing in. Two of its
      twelve edges then straddle the eye and interpolate into a long spike across
-     the screen, and a block you are inside of is not worth marking anyway. */
-  if (g->player.has_target && g->state == FOX_PLAY) {
+     the screen, and a block you are inside of is not worth marking anyway.
+     Water is skipped too: the crosshair rests on a lake surface all the time
+     and an outline there marks nothing the fox can dig. */
+  if (g->player.has_target && g->state == FOX_PLAY && g->player.target != BLK_WATER) {
     /* The eye that matters is the camera's: in third person it is a few blocks
        behind the fox, and that is the end the edges straddle. */
     vec3 eye = cam.eye;

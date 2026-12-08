@@ -111,11 +111,14 @@ bool world_neighbours_ready(const World *w, int cx, int cz);
 int world_surface_y(const World *w, int x, int z); /* deterministic terrain top */
 
 /* Voxel DDA ray. Returns true when a solid or liquid block is hit within
- * max_dist; hit is the surface point, normal the face it entered through. */
+ * max_dist; hit is the surface point, normal the face it entered through.
+ * ignore_water lets the ray pass through water: the third-person camera uses
+ * it so a lake behind the fox never shoves the eye forward. */
 bool world_raycast(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit, vec3 *normal,
-                   Block *block);
+                   Block *block, bool ignore_water);
 Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit,
-                           vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz);
+                           vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz,
+                           bool ignore_water);
 
 /* Change log, used by save/load. The log holds one entry per voxel the player
  * changed away from what the generator would produce; putting the generated

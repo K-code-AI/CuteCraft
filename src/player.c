@@ -64,7 +64,8 @@ vec3 player_look(const Player *p) { return m4_dir(p->yaw, p->pitch); }
 void player_update_target_view(Player *p, const World *w, vec3 origin, vec3 dir, float reach) {
   vec3 hit, n;
   int bx, by, bz, nx, ny, nz;
-  Block b = world_raycast_target(w, origin, dir, reach, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz);
+  Block b = world_raycast_target(w, origin, dir, reach, &hit, &n, &bx, &by, &bz, &nx, &ny, &nz,
+                                 false);
   p->has_target = (b != BLK_AIR);
   p->target = b;
   /* On a miss the ray writes nothing, so clear the fields rather than leaving

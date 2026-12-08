@@ -584,7 +584,8 @@ bool world_neighbours_ready(const World *w, int cx, int cz) {
 static inline bool ray_hit_block(Block b) { return b != BLK_AIR; }
 
 Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit,
-                           vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz) {
+                           vec3 *normal, int *bx, int *by, int *bz, int *nx, int *ny, int *nz,
+                           bool ignore_water) {
   float len = v3len(dir);
   if (len < 1e-6f) return BLK_AIR;
   vec3 d = v3scale(dir, 1.0f / len);
@@ -618,7 +619,7 @@ Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist
   int face = -1;
   for (int steps = 0; steps < 256; ++steps) {
     Block b = world_get(w, ix, iy, iz);
-    if (ray_hit_block(b)) {
+    if (ray_hit_block(b) && !(ignore_water && b == BLK_WATER)) {
       if (hit) {
         hit->x = origin.x + d.x * t;
         hit->y = origin.y + d.y * t;
@@ -660,9 +661,9 @@ Block world_raycast_target(const World *w, vec3 origin, vec3 dir, float max_dist
 }
 
 bool world_raycast(const World *w, vec3 origin, vec3 dir, float max_dist, vec3 *hit, vec3 *normal,
-                   Block *block) {
+                   Block *block, bool ignore_water) {
   Block b = world_raycast_target(w, origin, dir, max_dist, hit, normal, NULL, NULL, NULL, NULL, NULL,
-                                 NULL);
+                                 NULL, ignore_water);
   if (block) *block = b;
   return b != BLK_AIR;
 }

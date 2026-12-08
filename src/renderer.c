@@ -103,13 +103,14 @@ void camera_from_player(Camera *cam, const vec3 head, float yaw, float pitch, bo
   vec3 want = v3(head.x - back.x * orbit_dist, head.y + orbit_height - back.y * orbit_dist,
                  head.z - back.z * orbit_dist);
 
-  /* pull the camera in when terrain or a building is in the way */
+  /* pull the camera in when terrain or a building is in the way; water is not
+     in the way, it is something the fox swims through */
   vec3 to_cam = v3sub(want, head);
   float dist = v3len(to_cam);
   if (dist > 0.01f) {
     vec3 dir = v3scale(to_cam, 1.0f / dist);
     vec3 hit;
-    if (world_raycast(w, head, dir, dist, &hit, NULL, NULL)) {
+    if (world_raycast(w, head, dir, dist, &hit, NULL, NULL, true)) {
       float allowed = v3len(v3sub(hit, head)) - 0.25f;
       if (allowed < 0.4f) allowed = 0.4f;
       want = v3ma(head, dir, allowed);
