@@ -8,6 +8,7 @@
 #define FOX_CFG_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #define GAME_NAME "CuteCraft"
@@ -135,6 +136,13 @@ extern Config cfg;
 void cfg_defaults(Config *c);
 bool cfg_load(Config *c, const char *path);   /* missing file is not an error */
 bool cfg_write_template(const char *path);    /* documents every option */
+bool cfg_save(const Config *c, const char *path); /* write live settings back out */
+
+/* Names for the Settings page: the parser's lookup tables turned around, so
+ * what is shown and written matches what is accepted. */
+const char *button_name(int id);
+void key_label(int sym, char *buf, size_t len);
+void cfg_bind_label(const Bind *b, char *buf, size_t len);
 
 /* Directory used for cutecraft.cfg, cutecraft.save and screenshots. */
 const char *cfg_data_dir(void);

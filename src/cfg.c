@@ -277,7 +277,7 @@ bool cfg_load(Config *c, const char *path) {
 
 bool cfg_write_template(const char *path) {
   static const char *tpl =
-      "# CuteCraft settings - edit, then restart the game.\n"
+      "# CuteCraft settings - edit here, or in game under SETTINGS.\n"
       "# Lines starting with # are comments. Missing entries keep the default.\n"
       "\n"
       "# Look speed in radians per second at full stick deflection.\n"
@@ -332,6 +332,120 @@ bool cfg_write_template(const char *path) {
       "action_help = L3, h\n"
       "action_quit = none\n";
   return fox_write_file_atomic(path, tpl, strlen(tpl));
+}
+
+/* ------------------------------------------------------- settings-page names */
+
+/* The parser's tables turned around. The first spelling of an id wins, so the
+ * page shows "back" where the file accepts both "back" and "select". */
+const char *button_name(int id) {
+  if (id < 0) return "none";
+  for (size_t i = 0; i < sizeof(k_buttons) / sizeof(k_buttons[0]); ++i)
+    if (k_buttons[i].id == id) return k_buttons[i].name;
+  return "?";
+}
+
+void key_label(int sym, char *buf, size_t len) {
+  static const struct { int sym; const char *name; } k_named[] = {
+      {0, "none"},   {9, "tab"},    {13, "enter"}, {27, "esc"},  {32, "space"},
+      {0x4000004F, "right"}, {0x40000050, "left"}, {0x40000051, "down"},
+      {0x40000052, "up"},   {0x400000E1, "lshift"},
+  };
+  for (size_t i = 0; i < sizeof(k_named) / sizeof(k_named[0]); ++i)
+    if (k_named[i].sym == sym) {
+      snprintf(buf, len, "%s", k_named[i].name);
+      return;
+    }
+  /* Printable ASCII is the character itself; the parser lowercases what it reads,
+   * so anything not down here was never bindable in the first place. */
+  if (sym >= '!' && sym <= '~' && sym != '\\' && sym != '\'')
+    snprintf(buf, len, "%c", (char)sym);
+  else
+    snprintf(buf, len, "?");
+}
+
+void cfg_bind_label(const Bind *b, char *buf, size_t len) {
+  char toks[4][16];
+  int nt = 0;
+  if (b->btn >= 0) snprintf(toks[nt++], sizeof(toks[0]), "%s", button_name(b->btn));
+  if (b->btn2 >= 0 && b->btn2 != b->btn)
+    snprintf(toks[nt++], sizeof(toks[0]), "%s", button_name(b->btn2));
+  if (b->key) {
+    char k[16];
+    key_label(b->key, k, sizeof(k));
+    if (strcmp(k, "none") != 0) snprintf(toks[nt++], sizeof(toks[0]), "%s", k);
+  }
+  if (b->key2) {
+    char k[16];
+    key_label(b->key2, k, sizeof(k));
+    if (strcmp(k, "none") != 0) snprintf(toks[nt++], sizeof(toks[0]), "%s", k);
+  }
+  buf[0] = '\0';
+  if (nt == 0) {
+    snprintf(buf, len, "none");
+    return;
+  }
+  for (int i = 0; i < nt; ++i) {
+    if (i) strncat(buf, ", ", len - strlen(buf) - 1);
+    strncat(buf, toks[i], len - strlen(buf) - 1);
+  }
+}
+
+/* Writes the live config back out in the template's shape and order, so the file
+ * a hand-edit started with is the file the Settings page leaves behind. Called
+ * after every change on the page: a wrong tap must not survive a reboot.
+ * Binds are written in the template's token order (buttons then keys); the page
+ * can only ever set a real button or a real key, so a slot the file leaves out
+ * is always one the defaults already describe. */
+bool cfg_save(const Config *c, const char *path) {
+  static char buf[4096];
+  int n = 0;
+#define APPEND(...) n += snprintf(buf + n, sizeof(buf) - (size_t)n, __VA_ARGS__)
+  APPEND("# CuteCraft settings - edited in game under SETTINGS, saved on every change.\n"
+         "# Lines starting with # are comments. Missing entries keep the default.\n"
+         "\n"
+         "look_sens_x = %g\n"
+         "look_sens_y = %g\n"
+         "deadzone_move = %g\n"
+         "deadzone_look = %g\n"
+         "invert_y = %d\n"
+         "invert_x = %d\n"
+         "swap_sticks = %d\n"
+         "dpad_look = %d\n"
+         "\n"
+         "fov = %g\n"
+         "third_dist = %g\n"
+         "third_height = %g\n"
+         "\n"
+         "world = %s\n"
+         "seed = %u\n"
+         "\n"
+         "animals = %d\n"
+         "animals_flee = %s\n"
+         "\n"
+         "fps_cap = %d\n"
+         "render_scale = %d\n"
+         "view_distance = %d\n"
+         "\n"
+         "day_night = %d\n"
+         "day_length = %g\n"
+         "sound = %d\n"
+         "volume = %d\n"
+         "autosave = %d\n"
+         "show_fps = %d\n",
+         c->look_sens_x, c->look_sens_y, c->deadzone_move, c->deadzone_look, c->invert_y,
+         c->invert_x, c->swap_sticks, c->dpad_look, c->fov_deg, c->third_dist, c->third_height,
+         world_spec(c->preset)->name, c->seed, c->animal_limit, flee_name(c->animals_flee),
+         c->fps_cap, c->render_scale_pct, c->view_dist, c->day_night, c->day_length_sec, c->sound,
+         c->volume_pct, c->autosave_sec, c->show_fps);
+  for (int a = 0; a < ACT_COUNT; ++a) {
+    char label[64];
+    cfg_bind_label(&c->binds[a], label, sizeof(label));
+    APPEND("\naction_%s = %s", action_name((Action)a), label);
+  }
+  APPEND("\n");
+#undef APPEND
+  return fox_write_file_atomic(path, buf, (size_t)n);
 }
 
 const char *cfg_data_dir(void) { return g_dir; }

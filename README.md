@@ -25,13 +25,15 @@ out.ppm`, `--make-config` to write a starting `cutecraft.cfg`, `--help` for the 
 
 For checking effects without a pad: `--test-fx` pulls the block out from under the player
 every few frames, so a headless shot catches the chips mid-flight, `--test-quit` opens
-the exit question so the confirm dialog can be screenshotted, and `--test-menu` (with
-`--test-kb` for the keyboard) opens the NEW WORLD page.
+the exit question so the confirm dialog can be screenshotted, `--test-menu` (with
+`--test-kb` for the keyboard) opens the NEW WORLD page, and `--test-settings` opens the
+Settings page.
 
 Without `--world` the game opens on a title screen: NEW WORLD names the world on an
 on-screen keyboard and picks size, seed and animal count; both NEW WORLD and CONTINUE
 then pass through a carousel form picker with a turning 3D preview (the form is a
-session choice, never saved). CONTINUE loads the save from
+session choice, never saved). SETTINGS - under the title and in the pause menu - changes
+the herd limit and rebinds the in-game actions, writing `cutecraft.cfg` on every change. CONTINUE loads the save from
 the data directory (`cutecraft-save.txt`, a plain text file listing the name and only
 the blocks you changed). QUITting from the pause menu saves first, then asks
 whether to return to the title or close the game; the world also autosaves every
@@ -70,7 +72,7 @@ output; `sound = off` in the config does the same.
 ## Controls
 
 See [docs/CONTROLS.md](docs/CONTROLS.md) for the full table — keyboard and the R36S pad
-share the same actions, and both are rebindable in `cutecraft.cfg`.
+share the same actions, and both are rebindable on the SETTINGS page or in `cutecraft.cfg`.
 
 ## Performance notes
 

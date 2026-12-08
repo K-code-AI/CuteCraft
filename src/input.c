@@ -30,6 +30,10 @@ static bool g_held[ACT_COUNT];
 /* Last frame's cursor input, so menus get edges rather than a held direction. */
 static bool g_nav_up, g_nav_down, g_nav_left, g_nav_right;
 
+/* Last frame's held state for the logical pad buttons, so the Settings page can
+ * capture "the button just pressed" the same way for mapped and raw pads. */
+static bool g_btn_held[15];
+
 /* logical SDL_GameControllerButton -> button number on a plain evdev pad, which is
  * the order the kernel hands out: A B X Y, LB RB LT RT, Back Start L3 R3, dpad. */
 static const int k_raw_btn[15] = {
@@ -247,6 +251,8 @@ bool input_pump(Intent *in) {
       }
       case SDL_KEYDOWN:
         if (e.key.repeat) break; /* auto-repeat is the OS's, not sixty presses a second */
+        in->raw_key = e.key.keysym.sym;
+        in->raw_key_hit = true;
         if (e.key.keysym.sym == SDLK_TAB) {
           input_set_mouse_capture(!g_capture);
           break;
@@ -271,6 +277,19 @@ bool input_pump(Intent *in) {
       default:
         break;
     }
+  }
+
+  /* --- pad button edges, for the rebind capture ---
+   * Sampled from held state rather than events so a raw evdev pad reports the
+   * same edges a mapped one does. The first button that goes down this frame is
+   * the capture candidate; the rest are ordinary held state below. */
+  for (int i = 0; i < 15; ++i) {
+    bool cur = pad_button(i);
+    if (cur && !g_btn_held[i] && !in->raw_btn_hit) {
+      in->raw_btn = i;
+      in->raw_btn_hit = true;
+    }
+    g_btn_held[i] = cur;
   }
 
   /* --- held state, sampled rather than event driven ---

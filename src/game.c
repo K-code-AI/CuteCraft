@@ -61,6 +61,7 @@ static void build_title_menu(Game *g) {
   /* With a save on disk the cursor lands on CONTINUE: that is what a player who
    * already has a world came back for. Without one it stays on NEW WORLD. */
   menu_add(g, "CONTINUE", have);
+  menu_add(g, "SETTINGS", true);
   g->menu.sel = have ? 1 : 0;
 }
 
@@ -69,7 +70,85 @@ static void build_pause_menu(Game *g) {
   menu_add(g, "RESUME", true);
   menu_add(g, "SAVE", true);
   menu_add(g, "HELP", true);
+  menu_add(g, "SETTINGS", true);
   menu_add(g, "QUIT", true);
+}
+
+/* ------------------------------------------------------------------ settings */
+
+/* Rows of the Settings page: the herd limit, the six actions worth remapping on
+ * a handheld, and the way back out. PREV/NEXT stay on the d-pad - they pick
+ * blocks, and the help screen lists them - so the page stays short enough to
+ * read on a 640x480 panel. */
+enum { SET_ANIMALS = 0, SET_BIND0, SET_BIND1, SET_BIND2, SET_BIND3, SET_BIND4, SET_BIND5, SET_BACK,
+       SET_ROWS };
+static const Action k_set_binds[6] = {ACT_JUMP, ACT_SNEAK, ACT_BREAK, ACT_PLACE, ACT_VIEW, ACT_FLY};
+static const char *k_set_names[6] = {"JUMP", "SNEAK", "BREAK", "PLACE", "VIEW", "FLY"};
+
+/* Every change lands on disk at once: a wrong tap on a small pad must not
+ * survive a reboot, and the file stays the same shape the parser reads. */
+static void settings_save(Game *g) {
+  char path[512];
+  snprintf(path, sizeof(path), "%s/cutecraft.cfg", cfg_data_dir());
+  if (cfg_save(&cfg, path)) return;
+  say(g, "COULD NOT SAVE SETTINGS");
+}
+
+static void settings_open(Game *g, GameState ret) {
+  g->set_return = ret;
+  g->set_row = SET_ANIMALS;
+  g->set_capture = -1;
+  g->state = FOX_SETTINGS;
+}
+
+static void settings_frame(Game *g, const Intent *in) {
+  /* Capture owns the frame: whichever input arrives first becomes the new bind,
+   * so the tap cannot also move the cursor or leave the page. START (the menu
+   * action) backs out without changing anything. */
+  if (g->set_capture >= 0) {
+    int a = g->set_capture;
+    if (in->press[ACT_MENU]) {
+      g->set_capture = -1;
+    } else if (in->raw_btn_hit) {
+      cfg.binds[a].btn = in->raw_btn;
+      cfg.binds[a].btn2 = -1;
+      g->set_capture = -1;
+      settings_save(g);
+      say(g, "%s BOUND", k_set_names[a - SET_BIND0]);
+    } else if (in->raw_key_hit) {
+      cfg.binds[a].key = in->raw_key;
+      cfg.binds[a].key2 = 0;
+      g->set_capture = -1;
+      settings_save(g);
+      say(g, "%s BOUND", k_set_names[a - SET_BIND0]);
+    }
+    return;
+  }
+
+  if (in->nav_up) {
+    g->set_row = (g->set_row + SET_ROWS - 1) % SET_ROWS;
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if (in->nav_down) {
+    g->set_row = (g->set_row + 1) % SET_ROWS;
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if ((in->nav_left || in->nav_right) && g->set_row == SET_ANIMALS) {
+    cfg.animal_limit =
+        fox_clampi(cfg.animal_limit + (in->nav_left ? -2 : 2), ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
+    settings_save(g);
+    sound_play(&g->snd, SFX_MENU);
+  }
+  if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
+    if (g->set_row == SET_BACK) {
+      sound_play(&g->snd, SFX_SELECT);
+      g->state = g->set_return;
+    } else if (g->set_row >= SET_BIND0) {
+      g->set_capture = k_set_binds[g->set_row - SET_BIND0];
+      sound_play(&g->snd, SFX_SELECT);
+    }
+  }
+  if (in->press[ACT_SNEAK]) g->state = g->set_return; /* B is the back button everywhere */
 }
 
 /* Rebuild the world from scratch with the chosen preset and seed. Called when
@@ -586,6 +665,10 @@ static void title_activate(Game *g) {
     g->state = FOX_NEWWORLD;
     return;
   }
+  if (g->menu.sel == 2) {
+    settings_open(g, FOX_TITLE);
+    return;
+  }
   /* CONTINUE passes through the form picker so a reload can wear a new form. */
   g->model_then_new = false;
   g->model_sel = g->player_species;
@@ -597,6 +680,7 @@ static void pause_activate(Game *g) {
     case 0: g->state = FOX_PLAY; break;
     case 1: do_save(g); break;
     case 2: g->help_open = true; break;
+    case 3: settings_open(g, FOX_PAUSE); break;
     default:
       /* QUIT asks where to go: the title screen or straight out of the game. */
       g->confirm_exit = true;
@@ -717,6 +801,10 @@ static bool menu_frame(Game *g, const Intent *in) {
       }
       if (in->press[ACT_HELP]) g->help_open = true;
       if (in->press[ACT_SNEAK]) g->state = FOX_PLAY; /* B resumes like a back button */
+      return true;
+
+    case FOX_SETTINGS:
+      settings_frame(g, in);
       return true;
 
     default:
@@ -862,6 +950,9 @@ void game_script_model(Game *g) {
   g->model_sel = g->player_species;
   g->state = FOX_MODEL;
 }
+
+/* Open the Settings page over the title; only --test-settings uses it. */
+void game_script_settings(Game *g) { settings_open(g, FOX_TITLE); }
 
 void game_script_menu(Game *g, const char *name, bool kb) {
   g->state = FOX_NEWWORLD;
@@ -1017,6 +1108,45 @@ static void draw_newworld(Game *g) {
   if (g->nw.kb_open) draw_keyboard(g);
 }
 
+/* The Settings page: same row layout as NEW WORLD, values on the right of the
+ * label, the capture row asking for the next button or key. */
+static void draw_settings(Game *g) {
+  Hud *h = &g->hud;
+  int w = g->screen_w, hh = g->screen_h;
+  hud_rect(h, 0, 0, w, hh, 0.05f, 0.07f, 0.10f, 1.0f);
+  hud_text_centered(h, "SETTINGS", hh / 10, 3, 0.98f, 0.62f, 0.20f, 1.0f);
+
+  char buf[96];
+  int top = hh / 2 - (SET_ROWS * 22) / 2 + 6;
+  for (int i = 0; i < SET_ROWS; ++i) {
+    int y = top + i * 22;
+    if (i == SET_ANIMALS) {
+      snprintf(buf, sizeof(buf), "ANIMALS %d", cfg.animal_limit);
+    } else if (i == SET_BACK) {
+      snprintf(buf, sizeof(buf), "BACK");
+    } else {
+      int row = i - SET_BIND0;
+      if (g->set_capture == (int)k_set_binds[row])
+        snprintf(buf, sizeof(buf), "%-6s PRESS ANY BUTTON", k_set_names[row]);
+      else {
+        char lbl[48];
+        cfg_bind_label(&cfg.binds[k_set_binds[row]], lbl, sizeof(lbl));
+        snprintf(buf, sizeof(buf), "%-6s %s", k_set_names[row], lbl);
+      }
+    }
+    if (i == g->set_row) {
+      int rw = hud_text_width(buf, 2) + 24;
+      hud_rect(h, (w - rw) / 2, y - 3, rw, 17, 0.85f, 0.55f, 0.16f, 0.9f);
+    }
+    hud_text_centered(h, buf, y, 2, 1.0f, 1.0f, 1.0f, 1.0f);
+  }
+
+  const char *hint = g->set_capture >= 0
+                         ? "PRESS A BUTTON OR KEY   START CANCELS"
+                         : "UP DOWN SELECT   LEFT RIGHT CHANGE   A CHOOSE   B BACK";
+  hud_text_centered(h, hint, hh - 48, 1, 0.62f, 0.66f, 0.7f, 1.0f);
+}
+
 static void draw_help(Game *g) {
   Hud *h = &g->hud;
   int w = g->screen_w, hh = g->screen_h;
@@ -1133,11 +1263,12 @@ static const char *k_icon_crouch[] = {"..#..", "..#..", "#####", ".###.", "..#..
 static void draw_hud(Game *g) {
   Hud *h = &g->hud;
   if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_MODEL ||
-      g->state == FOX_LOAD) {
+      g->state == FOX_SETTINGS || g->state == FOX_LOAD) {
     hud_begin(h, &g->rend, g->screen_w, g->screen_h);
     if (g->state == FOX_TITLE) draw_title(g);
     else if (g->state == FOX_NEWWORLD) draw_newworld(g);
     else if (g->state == FOX_MODEL) draw_model(g);
+    else if (g->state == FOX_SETTINGS) draw_settings(g);
     else hud_text_centered(h, "LOADING...", g->screen_h / 2, 2, 0.9f, 0.9f, 0.9f, 1.0f);
     if (g->help_open) draw_help(g);
     hud_end(h);
@@ -1205,7 +1336,8 @@ static void draw_hud(Game *g) {
 }
 
 void game_draw(Game *g) {
-  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_MODEL) {
+  if (g->state == FOX_TITLE || g->state == FOX_NEWWORLD || g->state == FOX_MODEL ||
+      g->state == FOX_SETTINGS) {
     /* No terrain yet: the menu is drawn over a flat clear, one draw call.
        The picker adds a turntable preview between clear and overlay. */
     glClearColor(0.05f, 0.07f, 0.10f, 1.0f);

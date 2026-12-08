@@ -58,7 +58,8 @@ devices — no mouse needed:
 | Back | `Esc` or `Shift` | `B` |
 | Help overlay | `H` | Left stick click |
 
-The title offers NEW WORLD and CONTINUE; CONTINUE is dimmed until a save exists. NEW
+The title offers NEW WORLD, CONTINUE and SETTINGS; CONTINUE is dimmed until a save
+exists. NEW
 WORLD is a page of rows - NAME, SIZE (CUSTOM adds its own sides and height rows), SEED
 and ANIMALS - and confirming NAME opens an on-screen keyboard (move the lit token with
 the d-pad, `A` / `Enter` types it, the last row holds SPACE, DEL and DONE). The save
@@ -68,14 +69,23 @@ forms with a turning 3D preview of the one selected. Left / right turns the
 selection - tap for one form at a time, hold to spin through them - and `A`
 puts it on. The form is a session choice - it is never written to
 the save, and every form keeps the same camera and eye height. In the world,
-`Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP
+`Esc` / `Start` opens the pause menu with RESUME, SAVE, HELP, SETTINGS
 and QUIT. QUIT asks whether to return to the title screen or close the game - both save
 first, and closing the window saves too. The world also autosaves every 90 seconds of
 play (`autosave` in `cutecraft.cfg`, in seconds, `0` disables).
 
+## Settings page
+
+SETTINGS sits under the title and in the pause menu. Up / down moves between rows; left /
+right on ANIMALS changes the herd limit; `A` on an action row starts a capture and the next
+button or key you press becomes its new binding (`START` cancels the capture, `B` backs
+out). Every change is written to `cutecraft.cfg` at once, so the page and the file never
+disagree.
+
 ## Rebinding
 
-Run `cutecraft --make-config` to write a starting `cutecraft.cfg`, then edit it. Actions
+Run `cutecraft --make-config` to write a starting `cutecraft.cfg`, then edit it - or use the
+SETTINGS page above, which writes the same file. Actions
 take a key name or character and up to two pad buttons:
 
 ```ini

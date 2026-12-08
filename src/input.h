@@ -26,6 +26,13 @@ typedef struct {
    * menus that want tap-to-step plus hold-to-scroll (the form carousel). */
   bool nav_up, nav_down, nav_left, nav_right;
   bool hold_up, hold_down, hold_left, hold_right;
+
+  /* The first raw key and pad button pressed this frame, edges only. The Settings
+   * page consumes these to rebind actions; everything else ignores them. */
+  int raw_key;
+  bool raw_key_hit;
+  int raw_btn;
+  bool raw_btn_hit;
 } Intent;
 
 void input_init(void);
