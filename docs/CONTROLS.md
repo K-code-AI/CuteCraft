@@ -60,6 +60,11 @@ devices — no mouse needed:
 | Back | `Esc` or `Shift` | `B` |
 | Help overlay | `H` | Left stick click |
 
+Every list steps one row per tap and keeps scrolling while the direction is held, and
+the dpad and the stick collapse to a single direction, so the two reporting at once can
+never skip a row. The form carousel listens to left / right only; up / down never turns
+it.
+
 The title offers CONTINUE LAST PLAYED, LOAD WORLD, NEW WORLD and SETTINGS; the first
 two are dimmed until a save exists and the cursor then starts on NEW WORLD.
 CONTINUE LAST PLAYED jumps into the newest save, LOAD WORLD lists every saved world

@@ -91,6 +91,33 @@ static void build_pause_menu(Game *g) {
 
 /* ------------------------------------------------------------------ settings */
 
+/* Tap steps one row; holding keeps going after a short delay. Both directions
+ * collapse to a single one per frame, so a dpad and a stick reporting at the
+ * same time cannot skip a row - the mistake the carousel made before it got
+ * hold-to-spin. Returns the steps to apply this frame, 0 when none are due. */
+static int repeat_step(Repeat *r, bool neg, bool pos, float dt) {
+  int dir = 0;
+  if (neg) dir -= 1;
+  if (pos) dir += 1;
+  if (dir == 0) {
+    r->dir = 0;
+    return 0;
+  }
+  if (dir != r->dir) { /* a fresh press: step now, start the hold timer */
+    r->dir = dir;
+    r->hold_t = 0.0f;
+    r->rep_t = 0.0f;
+    return dir;
+  }
+  r->hold_t += dt;
+  r->rep_t += dt;
+  if (r->hold_t >= 0.30f && r->rep_t >= 0.10f) {
+    r->rep_t = 0.0f;
+    return dir;
+  }
+  return 0;
+}
+
 /* The Settings page is two levels. The top keeps it short enough to read on a
  * 640x480 panel: the herd limit, the sneak mode, a door into the keybind sub
  * menu, and the way back out. The sub menu holds the six actions worth
@@ -143,21 +170,22 @@ static void settings_frame(Game *g, const Intent *in) {
   }
 
   int rows = g->set_sub ? SETB_ROWS : SET_ROWS;
-  if (in->nav_up) {
-    g->set_row = (g->set_row + rows - 1) % rows;
+  int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
+  if (d) {
+    g->set_row = (g->set_row + d + rows) % rows;
     sound_play(&g->snd, SFX_MENU);
   }
-  if (in->nav_down) {
-    g->set_row = (g->set_row + 1) % rows;
-    sound_play(&g->snd, SFX_MENU);
+  if (!g->set_sub && g->set_row == SET_ANIMALS) {
+    int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
+    if (h) {
+      cfg.animal_limit = fox_clampi(cfg.animal_limit + h * 2, ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
+      settings_save(g);
+      sound_play(&g->snd, SFX_MENU);
+    }
   }
-  if (!g->set_sub && (in->nav_left || in->nav_right) && g->set_row == SET_ANIMALS) {
-    cfg.animal_limit =
-        fox_clampi(cfg.animal_limit + (in->nav_left ? -2 : 2), ANIMAL_LIMIT_MIN, ANIMAL_LIMIT_MAX);
-    settings_save(g);
-    sound_play(&g->snd, SFX_MENU);
-  }
-  if (!g->set_sub && (in->nav_left || in->nav_right) && g->set_row == SET_SNEAK) {
+  /* The sneak mode is a single flip, so it stays on the press edge: holding a
+     direction must not rattle the mode back and forth. */
+  if (!g->set_sub && g->set_row == SET_SNEAK && (in->nav_left || in->nav_right)) {
     cfg.sneak_hold = !cfg.sneak_hold;
     settings_save(g);
     sound_play(&g->snd, SFX_MENU);
@@ -566,6 +594,8 @@ static void menu_step(Game *g, int dir) {
   sound_play(&g->snd, SFX_MENU);
 }
 
+
+
 /* The NEW WORLD screen is a stack of rows: NAME, SIZE, SEED, plus two sub-rows
  * (SIDES / HEIGHT) while the custom size is on. Left/right adjusts the
  * highlighted row; NAME opens the on-screen keyboard. The seed steps by one, or
@@ -685,16 +715,14 @@ static void kb_confirm(Game *g) {
 
 static void kb_frame(Game *g, const Intent *in) {
   NewWorldUI *nw = &g->nw;
-  if (in->nav_left) {
-    nw->kb_c = (nw->kb_c + kb_row_len(nw->kb_r) - 1) % kb_row_len(nw->kb_r);
+  int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
+  if (h) {
+    nw->kb_c = (nw->kb_c + h + kb_row_len(nw->kb_r)) % kb_row_len(nw->kb_r);
     sound_play(&g->snd, SFX_MENU);
   }
-  if (in->nav_right) {
-    nw->kb_c = (nw->kb_c + 1) % kb_row_len(nw->kb_r);
-    sound_play(&g->snd, SFX_MENU);
-  }
-  if (in->nav_up || in->nav_down) {
-    nw->kb_r = fox_clampi(nw->kb_r + (in->nav_up ? -1 : 1), 0, KB_ROWS - 1);
+  int v = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
+  if (v) {
+    nw->kb_r = fox_clampi(nw->kb_r + v, 0, KB_ROWS - 1);
     nw->kb_c = fox_clampi(nw->kb_c, 0, kb_row_len(nw->kb_r) - 1);
     sound_play(&g->snd, SFX_MENU);
   }
@@ -747,25 +775,26 @@ static bool menu_frame(Game *g, const Intent *in) {
   }
 
   switch (g->state) {
-    case FOX_TITLE:
-      if (in->nav_up) menu_step(g, -1);
-      if (in->nav_down) menu_step(g, +1);
+    case FOX_TITLE: {
+      int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
+      if (d) menu_step(g, d);
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
         sound_play(&g->snd, SFX_SELECT);
         title_activate(g);
       }
       if (in->press[ACT_QUIT]) g->want_quit = true;
       return true;
+    }
 
-    case FOX_NEWWORLD:
+    case FOX_NEWWORLD: {
       if (g->nw.kb_open) {
         kb_frame(g, in);
         return true;
       }
-      if (in->nav_up) nw_step(g, -1);
-      if (in->nav_down) nw_step(g, +1);
-      if (in->nav_left) nw_adjust(g, -1);
-      if (in->nav_right) nw_adjust(g, +1);
+      int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
+      if (d) nw_step(g, d);
+      int h = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
+      if (h) nw_adjust(g, h);
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
         if (nw_row_at(g, g->nw.row) == NW_NAME) {
           g->nw.kb_open = true;
@@ -783,31 +812,16 @@ static bool menu_frame(Game *g, const Intent *in) {
       }
       if (in->press[ACT_SNEAK] || in->press[ACT_MENU]) g->state = FOX_TITLE; /* B / Esc back */
       return true;
+    }
 
     case FOX_MODEL: {
-      /* Carousel: tap steps one form, holding spins through them. Both axes
-         collapse to one direction per frame, so a diagonal press or a pad that
-         reports dpad and stick at once can no longer skip a form - which is how
-         the deer kept disappearing from the cycle. */
-      int dir = 0;
-      if (in->hold_up || in->hold_left) dir -= 1;
-      if (in->hold_down || in->hold_right) dir += 1;
-      if (dir != 0 && dir != g->model_dir) {
-        g->model_dir = dir;
-        g->model_hold_t = 0.0f;
-        g->model_rep_t = 0.0f;
+      /* Carousel: left / right only - up / down belong to the row menus. Tap
+         steps one form, holding spins through them, and both directions collapse
+         to one per frame so dpad and stick together cannot skip a form. */
+      int d = repeat_step(&g->rep_h, in->hold_left, in->hold_right, in->dt);
+      if (d) {
+        g->model_sel = (g->model_sel + d + SPECIES_COUNT) % SPECIES_COUNT;
         sound_play(&g->snd, SFX_SELECT);
-        g->model_sel = (g->model_sel + dir + SPECIES_COUNT) % SPECIES_COUNT;
-      } else if (dir != 0) {
-        g->model_hold_t += in->dt;
-        g->model_rep_t += in->dt;
-        if (g->model_hold_t >= 0.35f && g->model_rep_t >= 0.13f) {
-          g->model_rep_t = 0.0f;
-          sound_play(&g->snd, SFX_SELECT);
-          g->model_sel = (g->model_sel + dir + SPECIES_COUNT) % SPECIES_COUNT;
-        }
-      } else {
-        g->model_dir = 0;
       }
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
         sound_play(&g->snd, SFX_SELECT);
@@ -828,12 +842,9 @@ static bool menu_frame(Game *g, const Intent *in) {
     case FOX_LOADW: {
       /* Rows are the saved worlds plus a BACK row at the bottom. */
       int rows = g_lw_n + 1;
-      if (in->nav_up) {
-        g_lw_row = (g_lw_row + rows - 1) % rows;
-        sound_play(&g->snd, SFX_MENU);
-      }
-      if (in->nav_down) {
-        g_lw_row = (g_lw_row + 1) % rows;
+      int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
+      if (d) {
+        g_lw_row = (g_lw_row + d + rows) % rows;
         sound_play(&g->snd, SFX_MENU);
       }
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
@@ -851,7 +862,7 @@ static bool menu_frame(Game *g, const Intent *in) {
       return true;
     }
 
-    case FOX_PAUSE:
+    case FOX_PAUSE: {
       if (g->confirm_exit) {
         if (in->nav_up) g->confirm_sel = 0;
         if (in->nav_down) g->confirm_sel = 1;
@@ -870,8 +881,8 @@ static bool menu_frame(Game *g, const Intent *in) {
         if (in->press[ACT_SNEAK]) g->confirm_exit = false; /* B backs out */
         return true;
       }
-      if (in->nav_up) menu_step(g, -1);
-      if (in->nav_down) menu_step(g, +1);
+      int d = repeat_step(&g->rep_v, in->hold_up, in->hold_down, in->dt);
+      if (d) menu_step(g, d);
       if (in->press[ACT_JUMP] || in->press[ACT_PLACE]) {
         sound_play(&g->snd, SFX_SELECT);
         pause_activate(g);
@@ -879,6 +890,7 @@ static bool menu_frame(Game *g, const Intent *in) {
       if (in->press[ACT_HELP]) g->help_open = true;
       if (in->press[ACT_SNEAK]) g->state = FOX_PLAY; /* B resumes like a back button */
       return true;
+    }
 
     case FOX_SETTINGS:
       settings_frame(g, in);

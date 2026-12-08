@@ -48,6 +48,16 @@ typedef struct {
   int row;          /* cursor over NAME / SIZE / [SIDES / HEIGHT] / SEED / ANIMALS */
 } NewWorldUI;
 
+/* One cursor timer pair per direction role: the direction being held (0 when
+ * idle), how long it has been held and when it last repeated. Every menu walks
+ * through repeat_step() so tap-to-step and hold-to-scroll feel the same on all
+ * of them, and so a pad reporting dpad and stick at once cannot skip a row. */
+typedef struct {
+  int dir;
+  float hold_t;
+  float rep_t;
+} Repeat;
+
 typedef struct {
   World world;
   Renderer rend;
@@ -71,9 +81,9 @@ typedef struct {
   bool model_then_new; /* picker confirm starts a new world, not a continue */
   char load_pick[700]; /* save file the picker will load; empty = newest save */
   int model_sel;       /* cursor over the species list */
-  int model_dir;       /* carousel direction being held, 0 when idle */
-  float model_hold_t;  /* seconds that direction has been held */
-  float model_rep_t;   /* seconds since the last hold-repeat step */
+  /* Shared cursor timers: rep_v walks row lists, rep_h dials values and turns
+     the carousel. Tap steps once, holding keeps going after a short delay. */
+  Repeat rep_v, rep_h;
   char world_name[24]; /* shown on the title, saved in the save file */
   bool help_open; /* overlay on top of pause or play */
   bool confirm_exit;   /* pause menu asks: back to the title, or out of the game */
