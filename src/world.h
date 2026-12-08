@@ -138,6 +138,14 @@ typedef enum {
   BLK_GATE_OPEN,
   BLK_DOOR,
   BLK_DOOR_OPEN,
+  BLK_TORCH,
+  BLK_CANDLE,
+  BLK_LANTERN,
+  BLK_HANGING_LANTERN,
+  BLK_STREET_LAMP,
+  BLK_CARPET,
+  BLK_PAINTING,
+  BLK_BOOKSHELF,
   BLK_COUNT
 } Block;
 
@@ -174,6 +182,9 @@ enum BlockShape {
   SHAPE_PILLAR,/* round-ish column: shaft plus cap */
   SHAPE_GATE,  /* fence gate: open and closed ids */
   SHAPE_DOOR,  /* two cells tall: open and closed ids */
+  SHAPE_LAMP,  /* pole and head, or a body on a chain when hanging */
+  SHAPE_CARPET,/* a thin rug on the floor */
+  SHAPE_PAINT, /* a flat quad clinging to a solid side face */
   SHAPE_COUNT
 };
 
@@ -188,7 +199,7 @@ typedef struct {
   uint8_t shape;    /* BlockShape */
   uint8_t blend;    /* drawn in the glass sub-pass: blended, depth writing */
   uint8_t emit;     /* self-lit decoration: baked at full brightness */
-  uint8_t place_on; /* 1: needs solid below; 2: needs a solid side to hang from */
+  uint8_t place_on; /* 1: solid below; 2: solid side; 3: solid above */
 } BlockInfo;
 
 extern const BlockInfo k_blocks[BLK_COUNT];

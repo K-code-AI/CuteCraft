@@ -70,6 +70,8 @@ The stone shelf adds sandstone, red sandstone, terracotta, marble, polished ston
 mossy stone, mossy and cracked bricks, snow and clay.
 Stone stairs, slabs, capped walls, pillars and marble columns complete the build
 shelf, and the wood gate and two-cell door swing open and shut with the place key.
+The light shelf adds torches, candles, standing and hanging lanterns and street
+lamps, all self-glowing, plus carpets, wall paintings and bookshelves.
 
 ## Animals
 

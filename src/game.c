@@ -734,6 +734,8 @@ static void interact(Game *g, const Intent *in) {
         } else if (k_blocks[put].place_on == 2) {
           site_ok = world_solid_at(w, bx + 1, by, bz) || world_solid_at(w, bx - 1, by, bz) ||
                     world_solid_at(w, bx, by, bz + 1) || world_solid_at(w, bx, by, bz - 1);
+        } else if (k_blocks[put].place_on == 3) {
+          site_ok = world_solid_at(w, bx, by + 1, bz);
         }
         if (site_ok && (cur == BLK_AIR || cur == BLK_WATER) &&
             !(solid && place_intersects_player(p, bx, by, bz))) {

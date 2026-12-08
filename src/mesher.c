@@ -348,6 +348,68 @@ static bool orient_along_x(const World *w, int wx, int y, int wz) {
 
 /* A closed gate is one alpha-tested panel across the cell; the open id
  * swings that panel a quarter turn on its hinge. */
+
+/* Lamps: a street lamp is pole plus glowing head; a lantern sits on a small
+ * base; a hanging lantern drops from a chain under its ceiling block. */
+static bool mesh_lamp(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                      Block self) {
+  (void)w; (void)wx; (void)wz;
+  const BlockInfo *bi = &k_blocks[self];
+  int tile = bi->tile[FACE_YP];
+  float lit_s = lit(bi, 0.95f);
+  if (self == BLK_HANGING_LANTERN) {
+    const float chain[6] = {0.47f, 0.53f, 0.72f, 1.0f, 0.47f, 0.53f};
+    const float body[6] = {0.30f, 0.70f, 0.28f, 0.72f, 0.30f, 0.70f};
+    return mesh_box(dst, lx, y, lz, chain, tile, 0.85f) &&
+           mesh_box(dst, lx, y, lz, body, tile, lit_s);
+  }
+  if (self == BLK_STREET_LAMP) {
+    const float pole[6] = {0.45f, 0.55f, 0.0f, 0.78f, 0.45f, 0.55f};
+    const float head[6] = {0.28f, 0.72f, 0.78f, 1.0f, 0.28f, 0.72f};
+    return mesh_box(dst, lx, y, lz, pole, tile, 0.9f) &&
+           mesh_box(dst, lx, y, lz, head, tile, lit_s);
+  }
+  const float base[6] = {0.30f, 0.70f, 0.0f, 0.08f, 0.30f, 0.70f};
+  const float body[6] = {0.32f, 0.68f, 0.08f, 0.62f, 0.32f, 0.68f};
+  const float cap[6] = {0.26f, 0.74f, 0.62f, 0.72f, 0.26f, 0.74f};
+  return mesh_box(dst, lx, y, lz, base, tile, 0.9f) &&
+         mesh_box(dst, lx, y, lz, body, tile, lit_s) &&
+         mesh_box(dst, lx, y, lz, cap, tile, 0.9f);
+}
+
+/* A carpet is a wafer-thin rug; walk-through and cheap to draw. */
+static bool mesh_carpet(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                        Block self) {
+  (void)w; (void)wx; (void)y; (void)wz;
+  const BlockInfo *bi = &k_blocks[self];
+  const float b[6] = {0.0f, 1.0f, 0.0f, 0.08f, 0.0f, 1.0f};
+  return mesh_box(dst, lx, y, lz, b, bi->tile[FACE_YP], 0.95f);
+}
+
+/* A painting clings to the first solid side face; with no wall around it
+ * it defaults to facing +Z so it is never silently invisible. */
+static bool mesh_paint(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
+                       Block self) {
+  const BlockInfo *bi = &k_blocks[self];
+  int tile = bi->tile[FACE_YP];
+  static const int sides[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
+  int f = FACE_ZP;
+  for (int si = 0; si < 4; ++si) {
+    Block nb = world_get(w, wx + face_delta[sides[si]][0], y, wz + face_delta[sides[si]][2]);
+    if (nb != self && k_blocks[nb].solid) { f = sides[si]; break; }
+  }
+  Quad q;
+  for (int k = 0; k < 4; ++k) {
+    const uint8_t *p = corner_pos[f][k];
+    q.x[k] = face_delta[f][0] > 0 ? 0.98f : (face_delta[f][0] < 0 ? 0.02f : (p[0] ? 0.94f : 0.06f));
+    q.y[k] = p[1] ? 0.94f : 0.06f;
+    q.z[k] = face_delta[f][2] > 0 ? 0.98f : (face_delta[f][2] < 0 ? 0.02f : (p[2] ? 0.94f : 0.06f));
+    q.su[k] = corner_uv[f][k][0];
+    q.sv[k] = corner_uv[f][k][1];
+  }
+  return push_quad_ds(dst, lx, y, lz, &q, tile, 0.95f);
+}
+
 static bool mesh_gate(const World *w, MeshList *dst, int wx, int y, int wz, int lx, int lz,
                       Block self) {
   const BlockInfo *bi = &k_blocks[self];
@@ -696,6 +758,15 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
             break;
           case SHAPE_PILLAR:
             ok = mesh_pillar(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_LAMP:
+            ok = mesh_lamp(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_CARPET:
+            ok = mesh_carpet(w, dst, wx, y, wz, lx, lz, self);
+            break;
+          case SHAPE_PAINT:
+            ok = mesh_paint(w, dst, wx, y, wz, lx, lz, self);
             break;
           default:
             break;

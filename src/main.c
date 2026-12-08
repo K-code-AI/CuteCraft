@@ -48,6 +48,7 @@ typedef struct {
   bool test_mats;         /* --test-mats: build the material showcase near spawn */
   bool test_build;        /* --test-build: build the architecture showcase near spawn */
   bool test_swing;        /* --test-swing: also swing the demo gate and door open */
+  bool test_deco;         /* --test-deco: build the lighting/decoration showcase */
   int species;       /* --species N: start in that form, for shots and QA */
   bool third;        /* start in third person (useful for headless shots) */
   float cam_yaw, cam_pitch, cam_rise;
@@ -95,6 +96,7 @@ static void usage(const char *argv0) {
          "  --test-mats            build a material showcase near spawn\n"
          "  --test-build          build an architecture showcase near spawn\n"
          "  --test-swing          open the demo gate and door with --test-build\n"
+         "  --test-deco           build a lighting/decoration showcase near spawn\n"
          "  --species N            start in form N (0 rabbit, 1 chicken, 2 deer, 3 fox, 4 boar,\n"
          "                         5 wolf, 6 duck, 9 turtle, 10 panda, 11 axolotl)\n"
          "  --make-config          write a documented cutecraft.cfg and exit\n"
@@ -182,6 +184,7 @@ static bool parse_args(int argc, char **argv, Options *o) {
     else if (!strcmp(a, "--test-mats")) o->test_mats = true;
     else if (!strcmp(a, "--test-build")) o->test_build = true;
     else if (!strcmp(a, "--test-swing")) o->test_swing = true;
+    else if (!strcmp(a, "--test-deco")) o->test_deco = true;
     else if (!strcmp(a, "--test-inv-search") && nxt)
       snprintf(o->test_inv_search, sizeof(o->test_inv_search), "%s", nxt), i++;
     else if (!strcmp(a, "--species") && nxt) o->species = atoi(nxt), i++;
@@ -343,6 +346,29 @@ static void build_veg_demo(Game *g) {
   g->player.vel = v3(0, 0, 0);
   g->player.yaw = g->cam.yaw = 0;
   g->player.pitch = g->cam.pitch = -0.12f;
+}
+
+static void build_deco_demo(Game *g) {
+  World *w = &g->world;
+  int bx = (int)g->player.pos.x + 4, bz = (int)g->player.pos.z;
+  int gy = (int)g->player.pos.y - 3;
+  for (int dz = 0; dz <= 4; ++dz)
+    for (int dx = -1; dx <= 6; ++dx) world_set(w, bx + dx, gy + 1, bz + dz, BLK_STONE);
+  for (int dx = 0; dx <= 3; ++dx) world_set(w, bx + dx, gy + 2, bz + 1, BLK_STONE_WALL);
+  world_set(w, bx + 1, gy + 2, bz + 2, BLK_PAINTING);
+  world_set(w, bx + 0, gy + 2, bz + 3, BLK_TORCH);
+  world_set(w, bx + 1, gy + 2, bz + 3, BLK_CANDLE);
+  world_set(w, bx + 2, gy + 2, bz + 3, BLK_LANTERN);
+  world_set(w, bx + 3, gy + 3, bz + 3, BLK_STONE);
+  world_set(w, bx + 3, gy + 2, bz + 3, BLK_HANGING_LANTERN);
+  world_set(w, bx + 4, gy + 2, bz + 3, BLK_STREET_LAMP);
+  world_set(w, bx + 5, gy + 2, bz + 3, BLK_BOOKSHELF);
+  world_set(w, bx + 5, gy + 3, bz + 3, BLK_BOOKSHELF);
+  for (int dx = 0; dx <= 3; ++dx) world_set(w, bx + dx, gy + 2, bz + 4, BLK_CARPET);
+  g->player.pos = v3((float)bx + 2, (float)gy + 3.4f, (float)bz + 8);
+  g->player.vel = v3(0, 0, 0);
+  g->player.yaw = g->cam.yaw = 0;
+  g->player.pitch = g->cam.pitch = -0.22f;
 }
 
 int main(int argc, char **argv) {
@@ -669,6 +695,9 @@ int main(int argc, char **argv) {
     if (opt.test_veg && frame == 2 && game.state == FOX_PLAY) build_veg_demo(&game);
     if (opt.test_mats && frame == 2 && game.state == FOX_PLAY) build_mats_demo(&game);
     if (opt.test_build && frame == 2 && game.state == FOX_PLAY) build_arch_demo(&game);
+    if (opt.test_deco && frame == 2 && game.state == FOX_PLAY) build_deco_demo(&game);
+
+
     if (opt.test_swing && frame == 3 && game.state == FOX_PLAY) {
       swing_at(&game, s_abx + 6, s_aby + 2, s_abz + 6);
       swing_at(&game, s_abx + 2, s_aby + 2, s_abz + 6);

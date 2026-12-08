@@ -504,6 +504,93 @@ static void paint_arch(T t, int kind) {
     }
 }
 
+
+/* Decoration tiles: torch, candle, lanterns, street lamp, carpet,
+ * painting, bookshelf. kind picks the design; alpha 0 stays see-through. */
+static void paint_deco(T t, int kind) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      int r = 0, g = 0, b = 0, a = 0;
+      float n = fox_hashf(x, y, t.tile, 313u);
+      if (kind == 0) {
+        /* torch: stick low, flame high */
+        if (x >= 14 && x <= 17 && y >= 12) {
+          r = 112; g = 82; b = 52; a = 255;
+          if (x == 14) { r -= 22; g -= 16; b -= 10; }
+        }
+        if (x >= 13 && x <= 18 && y >= 6 && y <= 12) {
+          r = 252; g = 176; b = 56; a = 255;
+          if (x >= 15 && x <= 16 && y >= 8) { r = 255; g = 226; b = 120; }
+        }
+      } else if (kind == 1) {
+        /* candle: pale body, small flame */
+        if (x >= 12 && x <= 19 && y >= 10) {
+          r = 236; g = 230; b = 218; a = 255;
+          if (n < 0.10f) { r -= 18; g -= 18; b -= 16; }
+          if (x == 12) { r -= 24; g -= 24; b -= 22; }
+        }
+        if (x >= 15 && x <= 16 && y >= 8 && y <= 9) { r = 60; g = 46; b = 34; a = 255; }
+        if (x >= 14 && x <= 17 && y >= 3 && y <= 7) {
+          r = 252; g = 190; b = 70; a = 255;
+          if (x >= 15 && x <= 16 && y >= 4) { r = 255; g = 230; b = 130; }
+        }
+      } else if (kind == 2) {
+        /* lantern: dark cage with a warm core */
+        if (x >= 7 && x <= 24 && y >= 5 && y <= 27) {
+          r = 255; g = 198; b = 104; a = 255;
+          if (n < 0.12f) { r -= 20; g -= 22; b -= 26; }
+          if (x == 7 || x == 24 || y == 5 || y == 27 || x == 15 || x == 16 || y == 15 || y == 16) {
+            r = 66; g = 54; b = 42;
+          }
+        }
+        if (x >= 9 && x <= 22 && y >= 2 && y <= 4) { r = 66; g = 54; b = 42; a = 255; }
+        if (x >= 14 && x <= 17 && y == 0) { r = 66; g = 54; b = 42; a = 255; }
+      } else if (kind == 3) {
+        /* street lamp: slim pole, glowing head */
+        if (x >= 14 && x <= 17 && y >= 13) {
+          r = 74; g = 76; b = 82; a = 255;
+          if (x == 14) { r -= 16; g -= 16; b -= 16; }
+        }
+        if (x >= 9 && x <= 22 && y >= 3 && y <= 13) {
+          r = 255; g = 212; b = 122; a = 255;
+          if (n < 0.10f) { r -= 18; g -= 20; b -= 24; }
+          if (x == 9 || x == 22 || y == 3 || y == 13) { r = 66; g = 60; b = 52; }
+        }
+      } else if (kind == 4) {
+        /* carpet: woven red wool */
+        r = 172; g = 62; b = 52; a = 255;
+        if (n < 0.14f) { r += 26; g += 10; b += 8; }
+        if ((x + y) % 8 == 0) { r -= 26; g -= 12; b -= 10; }
+        if (x == 0 || x == 31 || y == 0 || y == 31) { r -= 40; g -= 20; b -= 16; }
+      } else if (kind == 5) {
+        /* painting: gilded frame over a tiny landscape */
+        if (x <= 1 || x >= 30 || y <= 1 || y >= 30) { r = 96; g = 66; b = 38; a = 255; }
+        else if (y < 18) {
+          r = 128; g = 178; b = 224; a = 255;
+          if (x >= 20 && x <= 25 && y >= 4 && y <= 9) { r = 250; g = 226; b = 120; }
+        } else {
+          r = 96; g = 148; b = 74; a = 255;
+          if (n < 0.12f) { r -= 18; g -= 14; b -= 12; }
+          if (y < 22) { r = 116; g = 166; b = 88; }
+        }
+      } else {
+        /* bookshelf: plank shelves packed with books */
+        r = 150; g = 120; b = 76; a = 255;
+        if (n < 0.12f) { r -= 16; g -= 14; b -= 10; }
+        if (y <= 2 || y >= 29) { r = 120; g = 94; b = 58; }
+        else if ((y >= 4 && y <= 13) || (y >= 18 && y <= 27)) {
+          r = 58; g = 44; b = 30;
+          int col = ((x / 3) * 7 + (y / 5) * 13) % 5;
+          int bc[5][3] = {{168,60,52},{70,96,158},{86,124,66},{150,110,60},{120,70,120}};
+          r = bc[col][0]; g = bc[col][1]; b = bc[col][2];
+          if (n < 0.14f) { r -= 24; g -= 20; b -= 18; }
+          if (x % 3 == 0) { r -= 30; g -= 26; b -= 22; }
+        }
+      }
+      tpx(t, x, y, r, g, b, a);
+    }
+}
+
 static void paint_water(T t) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
@@ -675,6 +762,13 @@ void atlas_build(GLuint *out_atlas, GLuint *out_font) {
   t.tile = TL_CRACKED_BRICKS; paint_mats(t, 7);
   t.tile = TL_SNOW; paint_mats(t, 8);
   t.tile = TL_CLAY; paint_mats(t, 9);
+  t.tile = TL_TORCH; paint_deco(t, 0);
+  t.tile = TL_CANDLE; paint_deco(t, 1);
+  t.tile = TL_LANTERN; paint_deco(t, 2);
+  t.tile = TL_STREET_LAMP; paint_deco(t, 3);
+  t.tile = TL_CARPET; paint_deco(t, 4);
+  t.tile = TL_PAINTING; paint_deco(t, 5);
+  t.tile = TL_BOOKSHELF; paint_deco(t, 6);
   t.tile = TL_STONE_BRICK; paint_arch(t, 0);
   t.tile = TL_DOOR_BOT; paint_arch(t, 1);
   t.tile = TL_DOOR_TOP; paint_arch(t, 2);

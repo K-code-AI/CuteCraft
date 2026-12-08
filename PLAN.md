@@ -226,6 +226,6 @@ Phases:
 9. [x] vegetation: short/tall grass, small/tall flowers, ferns, bushes, mushrooms, small plants, vines, leaf blocks, flower pots — non-solid, placed on ground
 10. [x] materials: sandstone, red sandstone, terracotta, concrete, marble, polished stone, mossy stone, mossy bricks, cracked stone bricks, snow, clay
 11. [x] shapes and architecture: stairs, half slabs, stone walls, fences, fence gates, pillars, columns (roof blocks skipped by owner)
-12. [ ] lighting and decoration: torches, lanterns, hanging lanterns, candles, street lamps, decorative lights, carpets, paintings, bookshelves
+12. [x] lighting and decoration: torches, lanterns, hanging lanterns, candles, street lamps, carpets, paintings, bookshelves
 13. [ ] block picker: middle mouse / L2 copies the aimed block into the selected slot
 14. [ ] docs, README and `make check` green
