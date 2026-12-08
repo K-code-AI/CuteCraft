@@ -122,6 +122,9 @@ static int stand_top_below(const World *w, int x, int z, int from_y) {
 /* ------------------------------------------------------------------- birds */
 
 static bool is_bird(Species s) { return s == SPECIES_DUCK || s == SPECIES_EAGLE; }
+static bool is_swim(Species s) {
+  return s == SPECIES_FISH || s == SPECIES_TURTLE || s == SPECIES_AXOLOTL;
+}
 
 static float bird_alt(Species s) { return s == SPECIES_EAGLE ? 5.0f : 2.5f; }
 static float bird_fly_speed(Species s) { return s == SPECIES_EAGLE ? 6.5f : 4.5f; }
@@ -186,13 +189,14 @@ static bool ground_is_grassy(Block b) {
 
 /* Draw order inside the batch follows the atlas rows, so a mixed herd costs
  * fewer texture switches than one animal per species. */
-static const Species k_species_bag[19] = {
+static const Species k_species_bag[23] = {
     SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT, SPECIES_RABBIT,
     SPECIES_CHICKEN, SPECIES_CHICKEN, SPECIES_CHICKEN,
     SPECIES_FOX, SPECIES_FOX,
     SPECIES_DEER, SPECIES_RABBIT,
     SPECIES_BOAR, SPECIES_BOAR, SPECIES_WOLF, SPECIES_PANDA,
     SPECIES_DUCK, SPECIES_DUCK, SPECIES_EAGLE,
+    SPECIES_FISH, SPECIES_FISH, SPECIES_TURTLE, SPECIES_AXOLOTL,
 };
 #define A_BAG_SIZE ((int)(sizeof(k_species_bag) / sizeof(k_species_bag[0])))
 
@@ -202,6 +206,16 @@ static Animal *herd_free_slot(Herd *h) {
   for (int i = 0; i < ANIMAL_POOL; ++i)
     if (!h->list[i].active) return &h->list[i];
   return NULL;
+}
+
+/* Swimmers live in the lakes: a column of water at least two deep with solid
+ * ground under it. Returns the depth the creature holds, or -1 when the
+ * column is not lake. */
+static float swim_cruise(const World *w, int x, int z) {
+  if (world_get(w, x, w->water_y, z) != BLK_WATER) return -1.0f;
+  if (world_get(w, x, w->water_y - 1, z) != BLK_WATER) return -1.0f;
+  if (!k_blocks[world_get(w, x, w->water_y - 2, z)].solid) return -1.0f;
+  return (float)w->water_y + 0.3f;
 }
 
 /* One attempt at a spot in the ring around the player. Cheap: two noise
@@ -226,17 +240,22 @@ static bool herd_try_spawn(Herd *h, const World *w, const Player *p) {
   int cx = x / CHUNK_XZ, cz = z / CHUNK_XZ;
   if (!world_chunk_ready(w, cx, cz)) return false;
 
-  int top = stand_top_below(w, x, z, fox_clampi(guess + 2, 1, w->height - 1));
-  if (top < 0) return false;
-  if (top + 1 <= w->water_y) return false; /* a pond floor is not a meadow */
-  if (!ground_is_grassy(world_get(w, x, top, z))) return false;
-
   Species sp = k_species_bag[rng_below(&h->rng, A_BAG_SIZE)];
-
+  vec3 feet;
+  if (is_swim(sp)) {
+    /* fish, turtles and axolotls only appear where there is lake to swim in */
+    float cruise = swim_cruise(w, x, z);
+    if (cruise < 0.0f) return false;
+    feet = v3(x + 0.5f, cruise, z + 0.5f);
+  } else {
+    int top = stand_top_below(w, x, z, fox_clampi(guess + 2, 1, w->height - 1));
+    if (top < 0) return false;
+    if (top + 1 <= w->water_y) return false; /* a pond floor is not a meadow */
+    if (!ground_is_grassy(world_get(w, x, top, z))) return false;
+    feet = v3(x + 0.5f, (float)(top + 1), z + 0.5f);
+    if (kind_blocked(w, feet, kind_hw(sp), kind_height(sp))) return false;
+  }
   const AnimalKind *k = &k_kind[sp];
-  vec3 feet = v3(x + 0.5f, (float)(top + 1), z + 0.5f);
-  float hw = kind_hw(sp);
-  if (kind_blocked(w, feet, hw, kind_height(sp))) return false;
   /* never drop one on top of the player or another animal */
   float dxp = feet.x - p->pos.x, dzp = feet.z - p->pos.z;
   if (dxp * dxp + dzp * dzp < A_MIN_SPAWN_D * A_MIN_SPAWN_D) return false;
@@ -294,7 +313,87 @@ static float steer_heading(const World *w, const Animal *a, float want) {
   return wrap_yaw(want + 2.4f); /* nothing worked: wander back the other way */
 }
 
+static void swim_update(Herd *h, const World *w, const Player *p, Animal *a, float dt) {
+  const AnimalKind *k = &k_kind[a->species];
+  a->state_t -= dt;
+
+  /* same threat rules as the land animals: a spooked fish darts */
+  bool shy = (h->flee_policy == FLEE_ALWAYS) ||
+             (h->flee_policy == FLEE_WHEN_RUNNING && !p->sneak);
+  float dxp = p->pos.x - a->pos.x, dzp = p->pos.z - a->pos.z;
+  float dp2 = dxp * dxp + dzp * dzp;
+  bool close_now = shy && dp2 < A_FLEE_NEAR * A_FLEE_NEAR;
+  bool still_spooked =
+      shy && dp2 < A_FLEE_HYST * A_FLEE_HYST && a->state == ASTATE_FLEE;
+
+  if (close_now || still_spooked) {
+    if (a->state != ASTATE_FLEE) a->state_t = A_FLEE_TIME;
+    a->state = ASTATE_FLEE;
+    a->heading = atan2f(-dzp, -dxp);
+  } else if (a->state == ASTATE_FLEE && a->state_t <= 0.0f) {
+    a->state = ASTATE_WALK;
+    a->state_t = rng_range(&h->rng, 2.0f, 5.0f);
+  } else if (a->state_t <= 0.0f) {
+    a->state = (rng_below(&h->rng, 4) == 0) ? ASTATE_IDLE : ASTATE_WALK;
+    a->heading = rng_float(&h->rng) * 6.2831853f;
+    a->state_t = rng_range(&h->rng, 2.0f, 6.0f);
+  }
+
+  bool moving = (a->state == ASTATE_WALK || a->state == ASTATE_FLEE);
+  float want = moving ? ((a->state == ASTATE_FLEE) ? k->flee : k->walk) : 0.0f;
+  float cur = a->speed + (want - a->speed) * fox_clampf(5.0f * dt, 0.0f, 1.0f);
+
+  /* keep to the lake: probe ahead, turn away from any shore or shallows */
+  float want_h = a->heading;
+  if (moving) {
+    for (int t = 0; t < 3; ++t) {
+      float cand = wrap_yaw(a->heading + (t == 0 ? 0.0f : (t == 1 ? 1.5708f : -1.5708f)));
+      int bx = (int)floorf(a->pos.x - sinf(cand) * 0.7f);
+      int bz = (int)floorf(a->pos.z - cosf(cand) * 0.7f);
+      if (bx < 1 || bz < 1 || bx > w->spec->sx - 2 || bz > w->spec->sz - 2) continue;
+      if (swim_cruise(w, bx, bz) < 0.0f) continue;
+      want_h = cand;
+      break;
+    }
+    a->heading = want_h;
+  }
+  a->yaw = turn_toward(a->yaw, want_h, 3.0f * dt);
+
+  vec3 np = a->pos;
+  np.x += -sinf(a->yaw) * cur * dt;
+  np.z += -cosf(a->yaw) * cur * dt;
+  int bx = (int)floorf(np.x), bz = (int)floorf(np.z);
+  float cruise = swim_cruise(w, bx, bz);
+  if (cruise < 0.0f) {
+    /* the lake ended under the nose: hold position and turn back */
+    np.x = a->pos.x;
+    np.z = a->pos.z;
+    a->heading = wrap_yaw(a->heading + 2.1f);
+    cur *= 0.3f;
+    cruise = swim_cruise(w, (int)floorf(a->pos.x), (int)floorf(a->pos.z));
+  }
+  /* hold the cruise depth with a slow bob; no gravity, no falling */
+  float target = (cruise >= 0.0f) ? cruise : (float)w->water_y + 0.3f;
+  target += sinf(a->phase * 1.3f) * 0.05f;
+  np.y += (target - np.y) * fox_clampf(2.0f * dt, 0.0f, 1.0f);
+  np.x = fox_clampf(np.x, 1.5f, (float)w->spec->sx - 1.5f);
+  np.z = fox_clampf(np.z, 1.5f, (float)w->spec->sz - 1.5f);
+
+  a->prev = a->pos;
+  a->pos = np;
+  a->speed = cur;
+  a->speed01 = fox_clampf(cur / fox_maxf(0.2f, k->walk), 0.0f, 1.6f);
+  a->phase += cur * dt * k->stride;
+  if (a->phase > 1000.0f) a->phase -= 1000.0f;
+  a->head_pitch = 0.0f;
+}
+
 static void animal_update(Herd *h, const World *w, const Player *p, Animal *a, float dt) {
+  /* swimmers never touch the ground machine: they live in the water column */
+  if (is_swim(a->species)) {
+    swim_update(h, w, p, a, dt);
+    return;
+  }
   const AnimalKind *k = &k_kind[a->species];
   float hw = kind_hw(a->species);
   float hgt = kind_height(a->species);
