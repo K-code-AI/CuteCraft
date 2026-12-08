@@ -429,36 +429,33 @@ static void start_new_world(Game *g) {
   game_enter_world(g);
 }
 
-/* Load one specific save file: peek its header for the preset and seed, rebuild
- * the terrain, then put the saved edits and player back on top. */
+/* Load one specific save file: read it whole, rebuild the terrain from its
+ * preset, seed and footprint, then put the saved edits and player on top. */
 static void continue_game_path(Game *g, const char *path) {
-  SaveGame *sg = (SaveGame *)malloc(save_game_size());
   char msg[96];
+  SaveGame *sg = save_read_path(path, msg, sizeof(msg));
   if (!sg) {
-    say(g, "LOAD FAILED: OUT OF MEMORY");
-    return;
-  }
-  WorldPreset preset = cfg.preset;
-  uint32_t seed = cfg.seed;
-  if (!save_peek_path(path, &preset, &seed, NULL, 0, msg, sizeof(msg))) {
     say(g, "%s", msg);
-    free(sg);
     return;
   }
+  WorldPreset preset;
+  uint32_t seed;
+  int sx, sz;
+  save_meta(sg, &preset, &seed, &sx, &sz);
+  /* A custom world is rebuilt at the footprint it was saved with, not whatever
+   * the New World page happens to hold now, or its far edits would fall
+   * outside the world and be dropped. */
+  if (preset == WP_CUSTOM) world_spec_set_custom(sx, WORLD_HEIGHT, sz);
   if (!rebuild_world(g, preset, seed)) {
     say(g, "LOAD FAILED: COULD NOT CREATE WORLD");
-    free(sg);
+    save_release(sg);
     return;
   }
   /* Fill the log before anything streams (see rebuild_world). */
   world_edits_suppress(&g->world, true);
-  if (save_load_path(sg, path, msg, sizeof(msg))) {
-    save_apply(g, sg);
-  } else {
-    say(g, "%s", msg);
-  }
+  save_apply(g, sg);
   world_edits_suppress(&g->world, false);
-  free(sg);
+  save_release(sg);
   game_enter_world(g);
 }
 
@@ -1427,8 +1424,9 @@ static void draw_title(Game *g) {
   char buf[96];
   WorldPreset sp;
   uint32_t sd = 0;
+  int ssx = 0, ssz = 0;
   char nm[24] = "";
-  if (save_peek(&sp, &sd, nm, sizeof(nm), NULL, 0)) {
+  if (save_peek(&sp, &sd, &ssx, &ssz, nm, sizeof(nm), NULL, 0)) {
     if (nm[0])
       snprintf(buf, sizeof(buf), "SAVE: %s   %s SEED %u", nm, world_spec(sp)->name, sd);
     else

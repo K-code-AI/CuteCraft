@@ -469,7 +469,6 @@ int main(int argc, char **argv) {
     return ok ? 0 : 1;
   }
   cfg_load(&cfg, cfgpath);
-  save_migrate(); /* fold an old single save into the saves directory */
   if (opt.preset_set) cfg.preset = opt.preset;
   if (opt.seed_set) cfg.seed = opt.seed;
 
@@ -521,37 +520,41 @@ int main(int argc, char **argv) {
 
   if (!to_title) {
     if (opt.cont) {
-      WorldPreset preset = cfg.preset;
-      uint32_t seed = cfg.seed;
+      char path[700];
       char msg[96];
-      if (save_peek(&preset, &seed, NULL, 0, msg, sizeof(msg))) {
-        cfg.preset = preset;
-        cfg.seed = seed;
-        game_free(&game);
-        if (!game_init(&game, preset, seed)) {
-          input_shutdown();
-          gl_shutdown();
-          return 1;
-        }
-        game.screen_w = glc.width;
-        game.screen_h = glc.height;
-        if (opt.species >= 0 && opt.species < SPECIES_COUNT &&
-            species_playable((Species)opt.species))
-          game.player_species = (Species)opt.species;
-        SaveGame *sg = (SaveGame *)malloc(save_game_size());
-        if (sg) {
+      msg[0] = '\0';
+      if (save_last_path(path, sizeof(path))) {
+        SaveGame *sg = save_read_path(path, msg, sizeof(msg));
+        if (!sg) {
+          fox_log("no save to continue: %s", msg);
+        } else {
+          WorldPreset preset;
+          uint32_t seed;
+          int sx, sz;
+          save_meta(sg, &preset, &seed, &sx, &sz);
+          cfg.preset = preset;
+          cfg.seed = seed;
+          /* Rebuild a custom world at the footprint it was saved with. */
+          if (preset == WP_CUSTOM) world_spec_set_custom(sx, WORLD_HEIGHT, sz);
+          game_free(&game);
+          if (!game_init(&game, preset, seed)) {
+            input_shutdown();
+            gl_shutdown();
+            return 1;
+          }
+          game.screen_w = glc.width;
+          game.screen_h = glc.height;
+          if (opt.species >= 0 && opt.species < SPECIES_COUNT &&
+              species_playable((Species)opt.species))
+            game.player_species = (Species)opt.species;
           /* The log must be complete before game_enter_world generates chunks. */
           world_edits_suppress(&game.world, true);
-          if (save_load(sg, msg, sizeof(msg))) {
-            save_apply(&game, sg);
-          } else {
-            fox_log("%s", msg);
-          }
+          save_apply(&game, sg);
           world_edits_suppress(&game.world, false);
-          free(sg);
+          save_release(sg);
         }
       } else {
-        fox_log("no save to continue: %s", msg);
+        fox_log("no save to continue: none in %s", cfg_data_dir());
       }
     }
     game_enter_world(&game);
@@ -719,12 +722,17 @@ int main(int argc, char **argv) {
         world_set(&game.world, tx, ty, tz, BLK_COBBLE); /* one edit that must survive */
         if (!save_write(&game, m, sizeof(m))) fox_log("TEST FAIL save 3: %s", m);
         else fox_log("TEST re-placed cobble, saved %d edits", world_delta_count(&game.world));
-        SaveGame *sg = (SaveGame *)malloc(save_game_size());
-        if (!sg) fox_log("TEST FAIL out of memory");
-        else if (!save_load(sg, m, sizeof(m))) fox_log("TEST FAIL load: %s", m);
+        char path[700];
+        SaveGame *sg = save_last_path(path, sizeof(path)) ? save_read_path(path, m, sizeof(m))
+                                                          : NULL;
+        if (!sg) fox_log("TEST FAIL load: %s", m);
         else {
+          WorldPreset wp;
+          uint32_t ws;
+          int wx, wz;
+          save_meta(sg, &wp, &ws, &wx, &wz);
           game_free(&game);
-          if (!game_init(&game, cfg.preset, cfg.seed)) fox_log("TEST FAIL re-init");
+          if (!game_init(&game, wp, ws)) fox_log("TEST FAIL re-init");
           else {
             game.screen_w = glc.width;
             game.screen_h = glc.height;
@@ -736,7 +744,7 @@ int main(int argc, char **argv) {
             t_phase = 3;
             t_timer = 0;
           }
-          free(sg);
+          save_release(sg);
         }
       } else if (t_phase == 3 && t_timer >= 180) {
         {
