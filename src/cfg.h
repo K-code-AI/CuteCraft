@@ -39,13 +39,12 @@ WorldPreset world_preset_by_name(const char *name, WorldPreset fallback);
  * game keeps reading one const WorldSpec pointer and nothing outside cfg.c has to
  * know that four of its fields can move. The limits are what the world code
  * actually tolerates: sides are whole chunks, because a ragged edge column would
- * generate and mesh a partial chunk for nothing, and the tallest box stays close
- * to the large preset so the 1 GB device still has room left for meshes. */
+ * generate and mesh a partial chunk for nothing. Height is no longer a choice:
+ * every world is WORLD_HEIGHT tall, so the page only dials the footprint. */
+#define WORLD_HEIGHT 80
 #define CUSTOM_STEP 16 /* one chunk */
 #define CUSTOM_SIDE_MIN 32
 #define CUSTOM_SIDE_MAX 512
-#define CUSTOM_HEIGHT_MIN 32
-#define CUSTOM_HEIGHT_MAX 80
 
 void world_spec_clamp_custom(int *sx, int *sy, int *sz);
 void world_spec_set_custom(int sx, int sy, int sz);

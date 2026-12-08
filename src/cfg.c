@@ -12,12 +12,13 @@ static char g_dir[512] = ".";
 
 const WorldSpec *world_spec(WorldPreset p) {
   /* Not const: the fourth row is the size the player dialled in on the New World
-   * page. The three shipped presets are never written to. */
+   * page. The three shipped presets are never written to. Height is locked to
+   * WORLD_HEIGHT for every world; the page only offers the footprint. */
   static WorldSpec specs[WP_COUNT] = {
-      {"small", 96, 48, 96, 72, 17, 9.0f, 6.0f, 0.17f},
-      {"medium", 128, 64, 128, 96, 22, 13.0f, 13.0f, 0.14f},
-      {"large", 192, 64, 192, 80, 22, 16.0f, 19.0f, 0.12f},
-      {"custom", 128, 64, 128, 96, 22, 13.0f, 13.0f, 0.14f},
+      {"small", 96, WORLD_HEIGHT, 96, 72, 17, 9.0f, 6.0f, 0.17f},
+      {"medium", 128, WORLD_HEIGHT, 128, 96, 22, 13.0f, 13.0f, 0.14f},
+      {"large", 192, WORLD_HEIGHT, 192, 80, 22, 16.0f, 19.0f, 0.12f},
+      {"custom", 128, WORLD_HEIGHT, 128, 96, 22, 13.0f, 13.0f, 0.14f},
   };
   return &specs[fox_clampi((int)p, 0, WP_COUNT - 1)];
 }
@@ -31,8 +32,7 @@ void world_spec_clamp_custom(int *sx, int *sy, int *sz) {
   if (*sz < CUSTOM_SIDE_MIN) *sz = CUSTOM_SIDE_MIN;
   if (*sz > CUSTOM_SIDE_MAX) *sz = CUSTOM_SIDE_MAX;
   *sz = (*sz / CUSTOM_STEP) * CUSTOM_STEP;
-  if (*sy < CUSTOM_HEIGHT_MIN) *sy = CUSTOM_HEIGHT_MIN;
-  if (*sy > CUSTOM_HEIGHT_MAX) *sy = CUSTOM_HEIGHT_MAX;
+  *sy = WORLD_HEIGHT; /* height is locked; whatever arrives is overridden */
 }
 
 void world_spec_set_custom(int sx, int sy, int sz) {

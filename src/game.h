@@ -42,14 +42,14 @@ typedef struct {
   uint32_t seed;
   bool seed_locked; /* typed with --seed: shown but not editable */
   char name[24];    /* world name, saved with the save file */
-  int csx, csy;     /* custom size while WP_CUSTOM is on the page */
-  int row;          /* cursor over NAME / SIZE / [SIDES / HEIGHT] / SEED / ANIMALS */
+  int csx;          /* custom footprint while WP_CUSTOM is on the page */
+  int row;          /* cursor over NAME / SIZE / [SIDES] / SEED / CREATE */
 } NewWorldUI;
 
 /* Virtual keyboard state. The NEW WORLD name field rides on it, so the
  * keyboard lives in exactly one place. */
 typedef struct {
-  char text[40];
+  char text[24]; /* same bound as the world name it types into */
   int r, c;
   bool open;
 } Kb;
