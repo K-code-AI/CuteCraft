@@ -119,13 +119,149 @@ static bool nb_full_cell(Block nb) {
   return k_blocks[nb].opaque && k_blocks[nb].shape == SHAPE_FULL;
 }
 
-static bool should_emit(Block self, Block nb) {
-  /* A full-cell neighbour hides the whole face; a slab or stair only hides
-   * the part it would actually cover, and that part is never all of it. */
-  if (nb_full_cell(nb)) return false;
+/* The two in-plane axes (u, v) of each face, used to project neighbour
+ * geometry onto the plane a face lies in. */
+static const int face_uv[FACE_COUNT][2] = {
+  {1, 2}, {1, 2}, /* X faces: y, z */
+  {0, 2}, {0, 2}, /* Y faces: x, z */
+  {0, 1}, {0, 1}, /* Z faces: x, y */
+};
+
+/* True when the neighbour's drawn geometry completely hides the face
+ * rectangle [u0,u1]x[v0,v1] (world coordinates on the face's in-plane
+ * axes), i.e. when the face may be culled.
+ *
+ * Culling used to mean "the neighbour is opaque", which is wrong for every
+ * shape that does not fill its cell: a slab or stair is opaque but leaves
+ * half the cell open, and a stair's raised half only covers one side.
+ * Deriving the answer from the neighbour's own drawn bounds
+ * (world_shape_bounds) keeps culling correct for any shape added later:
+ * a face is dropped only when neighbour boxes actually cover it, and a
+ * box only counts when its bounds reach the shared cell boundary — a box
+ * floating in the middle of the neighbour cell leaves a visible gap. */
+static bool nb_hides_face(const World *w, int wx, int wy, int wz, Block nb,
+                          int face, float u0, float u1, float v0, float v1) {
+  const BlockInfo *bi = &k_blocks[nb];
+  if (!bi->opaque) return false;
+  if (bi->shape == SHAPE_FULL) return true;
+
+  float boxes[SHAPE_BOUNDS_MAX][6];
+  /* Evaluate the neighbour's shape in the NEIGHBOUR's own cell: stairs,
+   * panes, fences and vines orient themselves from their own surroundings,
+   * so scanning around this cell would give the wrong boxes. */
+  int n = world_shape_bounds(w, wx + face_delta[face][0],
+                             wy + face_delta[face][1],
+                             wz + face_delta[face][2], nb, boxes);
+  if (n <= 0) return false;
+
+  int a = face_axis[face];
+  int u = face_uv[face][0], v = face_uv[face][1];
+  const float base[3] = {(float)wx, (float)wy, (float)wz};
+  float rects[SHAPE_BOUNDS_MAX][4];
+  int m = 0;
+  for (int b = 0; b < n; ++b) {
+    /* the box must reach the shared boundary on the face side; boxes are
+     * axis-paired {x0,x1,y0,y1,z0,z1}, so axis a lives at [2a],[2a+1] */
+    if (face_sign[face] > 0) {
+      if (boxes[b][2 * a] > 1e-4f) continue;
+    } else {
+      if (boxes[b][2 * a + 1] < 1.0f - 1e-4f) continue;
+    }
+    float bu0 = base[u] + boxes[b][2 * u], bu1 = base[u] + boxes[b][2 * u + 1];
+    float bv0 = base[v] + boxes[b][2 * v], bv1 = base[v] + boxes[b][2 * v + 1];
+    if (bu1 <= u0 || bu0 >= u1 || bv1 <= v0 || bv0 >= v1) continue;
+    rects[m][0] = bu0 < u0 ? u0 : bu0;
+    rects[m][1] = bu1 > u1 ? u1 : bu1;
+    rects[m][2] = bv0 < v0 ? v0 : bv0;
+    rects[m][3] = bv1 > v1 ? v1 : bv1;
+    ++m;
+  }
+  if (!m) return false;
+
+  /* Coordinate-compress both axes and check the midpoint of every grid
+   * cell: the rectangle is hidden only when each one is fully covered. */
+  float us[SHAPE_BOUNDS_MAX * 2 + 2], vs[SHAPE_BOUNDS_MAX * 2 + 2];
+  int nu = 0, nv = 0;
+  us[nu++] = u0;
+  us[nu++] = u1;
+  vs[nv++] = v0;
+  vs[nv++] = v1;
+  for (int r = 0; r < m; ++r) {
+    float cand_u[2] = {rects[r][0], rects[r][1]};
+    float cand_v[2] = {rects[r][2], rects[r][3]};
+    for (int k = 0; k < 2; ++k) {
+      if (cand_u[k] > u0 && cand_u[k] < u1) us[nu++] = cand_u[k];
+      if (cand_v[k] > v0 && cand_v[k] < v1) vs[nv++] = cand_v[k];
+    }
+  }
+  for (int i = 0; i < nu; ++i) { /* tiny selection sorts, n <= 12 */
+    for (int j = i + 1; j < nu; ++j) {
+      if (us[j] < us[i]) { float t = us[i]; us[i] = us[j]; us[j] = t; }
+    }
+  }
+  for (int i = 0; i < nv; ++i) {
+    for (int j = i + 1; j < nv; ++j) {
+      if (vs[j] < vs[i]) { float t = vs[i]; vs[i] = vs[j]; vs[j] = t; }
+    }
+  }
+  for (int i = 0; i + 1 < nu; ++i) {
+    float mu = (us[i] + us[i + 1]) * 0.5f;
+    for (int j = 0; j + 1 < nv; ++j) {
+      float mv = (vs[j] + vs[j + 1]) * 0.5f;
+      bool covered = false;
+      for (int r = 0; r < m; ++r) {
+        if (mu >= rects[r][0] && mu <= rects[r][1] &&
+            mv >= rects[r][2] && mv <= rects[r][3]) {
+          covered = true;
+          break;
+        }
+      }
+      if (!covered) return false;
+    }
+  }
+  return true;
+}
+
+/* World-space rect of a vertical face's span [y+y0, y+y1] across the full
+ * horizontal extent of the cell. */
+static void side_span(int f, float y0, float y1, const float base[3],
+                      float *u0, float *u1, float *v0, float *v1) {
+  int u = face_uv[f][0], v = face_uv[f][1];
+  *u0 = (u == 1) ? base[1] + y0 : base[u];
+  *v0 = (v == 1) ? base[1] + y0 : base[v];
+  *u1 = (u == 1) ? base[1] + y1 : base[u] + 1.0f;
+  *v1 = (v == 1) ? base[1] + y1 : base[v] + 1.0f;
+}
+
+/* World-space rect of a full-cell face (horizontal faces and the whole
+ * cross-section of vertical ones). */
+static void face_rect_full(int f, const float base[3],
+                           float *u0, float *u1, float *v0, float *v1) {
+  int u = face_uv[f][0], v = face_uv[f][1];
+  *u0 = base[u];
+  *u1 = base[u] + 1.0f;
+  *v0 = base[v];
+  *v1 = base[v] + 1.0f;
+}
+
+/* World-space rect of one face of a cell-local box {x0,x1,y0,y1,z0,z1}. */
+static void box_face_rect(int f, const float b[6], const float base[3],
+                          float *u0, float *u1, float *v0, float *v1) {
+  int u = face_uv[f][0], v = face_uv[f][1];
+  *u0 = base[u] + b[2 * u];
+  *u1 = base[u] + b[2 * u + 1];
+  *v0 = base[v] + b[2 * v];
+  *v1 = base[v] + b[2 * v + 1];
+}
+
+static bool should_emit(const World *w, int wx, int y, int wz, Block self,
+                        Block nb, int f) {
   const BlockInfo *bi = &k_blocks[self];
   if (self == nb && (bi->cutout || bi->liquid || bi->blend)) return false;
-  return true;
+  float u0, u1, v0, v1;
+  face_rect_full(f, (const float[]){(float)wx, (float)y, (float)wz},
+                 &u0, &u1, &v0, &v1);
+  return !nb_hides_face(w, wx, y, wz, nb, f, u0, u1, v0, v1);
 }
 
 /* ------------------------------------------------------------------ quads */
@@ -228,14 +364,19 @@ static bool mesh_slab(const World *w, MeshList *dst, int wx, int y, int wz, int 
   for (int s = 0; s < 4; ++s) {
     int f = sides[s];
     Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
-    if (k_blocks[nb].opaque) continue;
+    float u0, u1, v0, v1;
+    side_span(f, 0, SLAB_H, (const float[]){(float)wx, (float)y, (float)wz},
+              &u0, &u1, &v0, &v1);
+    if (nb_hides_face(w, wx, y, wz, nb, f, u0, u1, v0, v1)) continue;
     float b[6] = {0, 1, 0, SLAB_H, 0, 1};
     Quad q;
     box_face_quad(&q, f, b);
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
   }
-  Block ab = world_get(w, wx, y + 1, wz);
-  if (!nb_full_cell(ab) && ab != self) {
+  /* The top sits half a cell up: no face in any other cell can lie on that
+   * plane, so it is always drawn — culling it against a neighbour above
+   * left a see-through gap under full blocks and stacked slabs. */
+  {
     float b[6] = {0, 1, SLAB_H, SLAB_H, 0, 1};
     Quad q;
     box_face_quad(&q, FACE_YP, b);
@@ -243,7 +384,10 @@ static bool mesh_slab(const World *w, MeshList *dst, int wx, int y, int wz, int 
   }
   if (y > 0) {
     Block bb = world_get(w, wx, y - 1, wz);
-    if (!nb_full_cell(bb)) {
+    float u0, u1, v0, v1;
+    face_rect_full(FACE_YM, (const float[]){(float)wx, (float)y, (float)wz},
+                   &u0, &u1, &v0, &v1);
+    if (!nb_hides_face(w, wx, y, wz, bb, FACE_YM, u0, u1, v0, v1)) {
       float b[6] = {0, 1, 0, 0, 0, 1};
       Quad q;
       box_face_quad(&q, FACE_YM, b);
@@ -640,14 +784,15 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
     x0 = t0, x1 = t1, z0 = 0, z1 = 1;
   }
   bool ok = true;
+  const float base[3] = {(float)wx, (float)y, (float)wz};
   /* broad faces of the plate */
   for (int s = 0; s < 2; ++s) {
     int f = thinZ ? (s ? FACE_ZM : FACE_ZP) : (s ? FACE_XM : FACE_XP);
     Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
-    /* the plate spans the full cell height, so a half-high neighbour leaves
-     * its upper part exposed */
-    if (nb_full_cell(nb)) continue;
     float b[6] = {x0, x1, 0, 1, z0, z1};
+    float u0, u1, v0, v1;
+    box_face_rect(f, b, base, &u0, &u1, &v0, &v1);
+    if (nb_hides_face(w, wx, y, wz, nb, f, u0, u1, v0, v1)) continue;
     Quad q;
     box_face_quad(&q, f, b);
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
@@ -656,7 +801,7 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
   for (int s = 0; s < 2; ++s) {
     int f = thinZ ? (s ? FACE_XM : FACE_XP) : (s ? FACE_ZM : FACE_ZP);
     Block nb = world_get(w, wx + face_delta[f][0], y, wz + face_delta[f][2]);
-    if (nb == self || nb_full_cell(nb)) continue;
+    if (nb == self) continue;
     float b[6] = {x0, x1, 0, 1, z0, z1};
     /* tuck the cap just inside the plate so it never lands coplanar on a
      * neighbouring slab's side face */
@@ -664,6 +809,9 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
     else if (f == FACE_XM) b[0] += 0.006f;
     else if (f == FACE_ZP) b[5] -= 0.006f;
     else b[4] += 0.006f;
+    float u0, u1, v0, v1;
+    box_face_rect(f, b, base, &u0, &u1, &v0, &v1);
+    if (nb_hides_face(w, wx, y, wz, nb, f, u0, u1, v0, v1)) continue;
     Quad q;
     box_face_quad(&q, f, b);
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
@@ -674,10 +822,12 @@ static bool mesh_pane(const World *w, MeshList *dst, int wx, int y, int wz, int 
     if (f == FACE_YM && y == 0) continue;
     Block nb = world_get(w, wx, y + (s ? -1 : 1), wz);
     if (nb == self) continue;
+    /* Rim culling is a coplanar handoff, not a visibility test: the
+     * neighbour that shares this plane already draws there, so drawing it
+     * twice would z-fight. A full cell covers the rim outright; a stair or
+     * pane below/above lies exactly on the floor plane and draws its own
+     * face; any other neighbour leaves the rim exposed. */
     if (f == FACE_YM) {
-      /* the bottom rim sits at the floor of this cell: a slab below ends
-       * half a cell short of it, but a stair top or a pane's own rim lies
-       * exactly on this plane and already draws there */
       if (nb_full_cell(nb)) continue;
       if (k_blocks[nb].shape == SHAPE_STAIR || k_blocks[nb].shape == SHAPE_PANE) continue;
     } else if (k_blocks[nb].opaque) {
@@ -709,11 +859,14 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
     bz1 = 0.5f, ez0 = 0.5f;
   }
   bool ok = true;
+  const float base[3] = {(float)wx, (float)y, (float)wz};
   static const int sides[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
   for (int s = 0; s < 4; ++s) {
     int f = sides[s];
     Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
-    if (k_blocks[nb].opaque) continue;
+    float u0, u1, v0, v1;
+    side_span(f, 0, SLAB_H, base, &u0, &u1, &v0, &v1);
+    if (nb_hides_face(w, wx, y, wz, nb, f, u0, u1, v0, v1)) continue;
     float b[6] = {0, 1, 0, SLAB_H, 0, 1};
     Quad q;
     box_face_quad(&q, f, b);
@@ -733,10 +886,14 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
   {
     float b[6] = {bx0, bx1, SLAB_H, 1.0f, bz0, bz1};
     Block nb = world_get(w, wx + face_delta[rise][0], y, wz + face_delta[rise][2]);
-    /* A slab neighbour only reaches halfway up this face, so it must not
-     * cull the raised half; a stair neighbour draws its own step riser on
-     * this plane, so it does. */
-    if (!nb_full_cell(nb) && k_blocks[nb].shape != SHAPE_STAIR) {
+    /* The raised half's outer side spans the top half of the cell: a slab
+     * or an open-faced stair neighbour only reaches part of it, so only a
+     * full cell or a neighbour whose raised half lies across this plane
+     * (the opposite rise) may cull it. Coverage is decided from the
+     * neighbour's own bounds, so any future shape behaves correctly. */
+    float u0, u1, v0, v1;
+    side_span(rise, SLAB_H, 1.0f, base, &u0, &u1, &v0, &v1);
+    if (!nb_hides_face(w, wx, y, wz, nb, rise, u0, u1, v0, v1)) {
       Quad q;
       box_face_quad(&q, rise, b);
       ok &= push_quad(dst, lx, y, lz, &q, bi->tile[rise], lit(bi, face_shade[rise]));
@@ -754,31 +911,47 @@ static bool mesh_stair(const World *w, MeshList *dst, int wx, int y, int wz, int
     Quad q;
     box_face_quad(&q, inner, ib);
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[inner], lit(bi, face_shade[inner]));
-    /* the two lateral sides of the raised half */
+    /* the two lateral sides of the raised half: their rect is the raised
+     * half's own footprint band across the top half of the cell */
+    int ra = face_axis[rise];
+    int h = (ra == 0) ? 2 : 0; /* the in-plane horizontal axis */
     for (int s = 0; s < 4; ++s) {
       int f = sides[s];
       if (f == rise || (rise <= FACE_XM) == (f <= FACE_XM)) continue; /* skip rise axis */
       Block lnb = world_get(w, wx + face_delta[f][0], y, wz + face_delta[f][2]);
-      /* the raised half reaches above a slab neighbour, so only a full cell
-       * or a matching stair (whose raised half lies on this same plane)
-       * hides it */
-      if (nb_full_cell(lnb)) continue;
-      if (k_blocks[lnb].shape == SHAPE_STAIR && world_stair_face(lnb) == rise) continue;
+      int u = face_uv[f][0];
+      float hu0 = (h == 0) ? (float)wx + bx0 : (float)wz + bz0;
+      float hu1 = (h == 0) ? (float)wx + bx1 : (float)wz + bz1;
+      float lu0, lu1, lv0, lv1;
+      if (u == h) {
+        lu0 = hu0; lu1 = hu1;
+        lv0 = (float)y + SLAB_H; lv1 = (float)y + 1.0f;
+      } else {
+        lu0 = (float)y + SLAB_H; lu1 = (float)y + 1.0f;
+        lv0 = hu0; lv1 = hu1;
+      }
+      if (nb_hides_face(w, wx, y, wz, lnb, f, lu0, lu1, lv0, lv1)) continue;
       Quad lq;
       box_face_quad(&lq, f, b);
       ok &= push_quad(dst, lx, y, lz, &lq, bi->tile[f], lit(bi, face_shade[f]));
     }
-    if (!k_blocks[ab].opaque) {
-      Quad tq;
-      box_face_quad(&tq, FACE_YP, b);
-      ok &= push_quad(dst, lx, y, lz, &tq, bi->tile[FACE_YP], lit(bi, 1.0f));
+    /* the raised half's top: the neighbour above must cover exactly this
+     * footprint band to hide it */
+    {
+      float tu0 = (float)wx + bx0, tu1 = (float)wx + bx1;
+      float tv0 = (float)wz + bz0, tv1 = (float)wz + bz1;
+      if (!nb_hides_face(w, wx, y, wz, ab, FACE_YP, tu0, tu1, tv0, tv1)) {
+        Quad tq;
+        box_face_quad(&tq, FACE_YP, b);
+        ok &= push_quad(dst, lx, y, lz, &tq, bi->tile[FACE_YP], lit(bi, 1.0f));
+      }
     }
   }
   if (y > 0) {
     Block bb = world_get(w, wx, y - 1, wz);
-    /* Only a full cell reaches the floor plane; a slab below stops half a
-     * block short and leaves this face exposed. */
-    if (!nb_full_cell(bb)) {
+    float u0, u1, v0, v1;
+    face_rect_full(FACE_YM, base, &u0, &u1, &v0, &v1);
+    if (!nb_hides_face(w, wx, y, wz, bb, FACE_YM, u0, u1, v0, v1)) {
       float b[6] = {0, 1, 0, 0, 0, 1};
       Quad q;
       box_face_quad(&q, FACE_YM, b);
@@ -801,23 +974,40 @@ static bool mesh_fence(const World *w, MeshList *dst, int wx, int y, int wz, int
   for (int s = 0; s < 4; ++s) {
     int f = sides[s];
     Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1], wz + face_delta[f][2]);
-    /* The post spans the whole cell height, so a slab or stair neighbour
-     * only covers its lower half and must not cull the whole face. */
-    if (nb_full_cell(nb)) continue;
+    /* the post's side spans the full cell height across its own footprint
+     * band; only a neighbour that covers that whole band may cull it */
+    int u = face_uv[f][0], v = face_uv[f][1];
+    int h = (u == 1) ? v : u;
+    float hu0 = (h == 0) ? (float)wx + p0 : (float)wz + p0;
+    float hu1 = (h == 0) ? (float)wx + p1 : (float)wz + p1;
+    float u0, u1, v0, v1;
+    if (u == 1) {
+      u0 = (float)y; u1 = (float)y + 1.0f;
+      v0 = hu0; v1 = hu1;
+    } else {
+      u0 = hu0; u1 = hu1;
+      v0 = (float)y; v1 = (float)y + 1.0f;
+    }
+    if (nb_hides_face(w, wx, y, wz, nb, f, u0, u1, v0, v1)) continue;
     Quad q;
     box_face_quad(&q, f, pb);
     ok &= push_quad(dst, lx, y, lz, &q, bi->tile[f], lit(bi, face_shade[f]));
   }
   Block ab = world_get(w, wx, y + 1, wz);
-  if (!k_blocks[ab].opaque) {
-    Quad q;
-    box_face_quad(&q, FACE_YP, pb);
-    ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YP], lit(bi, 1.0f));
+  {
+    float u0 = (float)wx + p0, u1 = (float)wx + p1;
+    float v0 = (float)wz + p0, v1 = (float)wz + p1;
+    if (!nb_hides_face(w, wx, y, wz, ab, FACE_YP, u0, u1, v0, v1)) {
+      Quad q;
+      box_face_quad(&q, FACE_YP, pb);
+      ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YP], lit(bi, 1.0f));
+    }
   }
   if (y > 0) {
     Block bb = world_get(w, wx, y - 1, wz);
-    /* Only a full cell reaches the floor plane the post stands on. */
-    if (!nb_full_cell(bb)) {
+    float u0 = (float)wx + p0, u1 = (float)wx + p1;
+    float v0 = (float)wz + p0, v1 = (float)wz + p1;
+    if (!nb_hides_face(w, wx, y, wz, bb, FACE_YM, u0, u1, v0, v1)) {
       Quad q;
       box_face_quad(&q, FACE_YM, pb);
       ok &= push_quad(dst, lx, y, lz, &q, bi->tile[FACE_YM], lit(bi, face_shade[FACE_YM]));
@@ -849,9 +1039,25 @@ static bool mesh_fence(const World *w, MeshList *dst, int wx, int y, int wz, int
                : k == 2 ? FACE_YP
                         : FACE_YM;
         Block lnb = world_get(w, wx + face_delta[lf][0], y, wz + face_delta[lf][2]);
-        /* The rail bands start at half height, so only a full cell hides
-         * their long sides; a slab or stair neighbour leaves them bare. */
-        if (nb_full_cell(lnb) && lf != FACE_YP && lf != FACE_YM) continue;
+        if (lf != FACE_YP && lf != FACE_YM) {
+          /* the long side's rect: the rail's run across the band height;
+           * coverage is decided from the neighbour's own bounds */
+          int ra = face_axis[f];
+          float e0 = (f == FACE_XP || f == FACE_ZP) ? p1 : 0.0f;
+          float e1 = (f == FACE_XP || f == FACE_ZP) ? 1.0f : p0;
+          float hu0 = (ra == 0) ? (float)wx + e0 : (float)wz + e0;
+          float hu1 = (ra == 0) ? (float)wx + e1 : (float)wz + e1;
+          int u = face_uv[lf][0];
+          float u0, u1, v0, v1;
+          if (u == ra) {
+            u0 = hu0; u1 = hu1;
+            v0 = (float)y + y0; v1 = (float)y + y1;
+          } else {
+            u0 = (float)y + y0; u1 = (float)y + y1;
+            v0 = hu0; v1 = hu1;
+          }
+          if (nb_hides_face(w, wx, y, wz, lnb, lf, u0, u1, v0, v1)) continue;
+        }
         Quad q;
         box_face_quad(&q, lf, b);
         ok &= push_quad(dst, lx, y, lz, &q, bi->tile[lf], lit(bi, face_shade[lf]));
@@ -1074,10 +1280,24 @@ int world_shape_bounds(const World *w, int x, int y, int z, Block self,
     out[n][2] = 0.06f; out[n][3] = 0.94f;
     return ++n;
   }
-  default: /* FULL and anything new: the whole cell */
+  case SHAPE_SLAB:
+    out[n][0] = 0; out[n][1] = 1;
+    out[n][2] = 0; out[n][3] = SLAB_H;
+    out[n][4] = 0; out[n][5] = 1;
+    return ++n;
+  case SHAPE_FULL:
     out[n][0] = 0; out[n][1] = 1; out[n][2] = 0; out[n][3] = 1;
     out[n][4] = 0; out[n][5] = 1;
     return ++n;
+  default:
+    /* Unreachable for every BlockShape above, each of which lists its drawn
+     * bounds. The mesher culls a neighbour's face whenever these boxes cover
+     * it, so a shape that does not fill its whole cell MUST describe its real
+     * geometry here: falling back to the whole cell would hide neighbour
+     * faces that are still visible (the "invisible texture" bug). Reporting
+     * no geometry is the safe answer — the face is kept, and the block just
+     * stops being targetable until its case is added above. */
+    return 0;
   }
 }
 
@@ -1169,7 +1389,7 @@ bool mesh_build_chunk(const World *w, int cx, int cz, MeshScratch *out) {
           if (f == FACE_YM && y == 0) continue; /* bedrock bottom is never seen */
           Block nb = world_get(w, wx + face_delta[f][0], y + face_delta[f][1],
                                wz + face_delta[f][2]);
-          if (!should_emit(self, nb)) continue;
+          if (!should_emit(w, wx, y, wz, self, nb, f)) continue;
 
           int tile = bi->tile[f];
           float u0, v0, u1, v1;
