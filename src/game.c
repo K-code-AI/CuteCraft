@@ -730,6 +730,10 @@ static void interact(Game *g, const Intent *in) {
     /* an open door or gate left in an older hotbar places as its closed form */
     if (put == BLK_DOOR_OPEN) put = BLK_DOOR;
     else if (put == BLK_GATE_OPEN) put = BLK_GATE;
+    /* A stair places with its open side toward the player: the rise goes
+     * away from the look direction, so the low half lands in front of them
+     * and the step reads as meant to be climbed from where they stand. */
+    if (k_blocks[put].shape == SHAPE_STAIR) put = world_stair_orient(put, p->yaw);
     if (put != BLK_AIR && world_inb(w, p->tx, p->ty, p->tz)) {
       /* Aiming at water writes into the water itself - that is the only way
        * to drain a pool you dislike, so a solid block replaces it instead of
@@ -1635,6 +1639,10 @@ static int inv_fill(const Game *g, int *out) {
     /* An open door or gate is a state of a placed pair, not an item you hold:
      * the closed one in the grid swings open with R2 (or the place key). */
     if (b == BLK_DOOR_OPEN || b == BLK_GATE_OPEN) continue;
+    /* Oriented stair ids are placement states, not items: the base stair in
+     * the grid places facing the player, so the variants stay out of the
+     * inventory. */
+    if (k_blocks[b].hidden) continue;
     if (g->inv_tab > 0 && k_blocks[b].category != (uint8_t)(g->inv_tab - 1)) continue;
     out[n++] = b;
   }

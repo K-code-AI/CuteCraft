@@ -599,6 +599,35 @@ static void paint_arch(T t, int kind) {
 
 /* Decoration tiles: torch, candle, lanterns, street lamp, carpet,
  * painting, bookshelf. kind picks the design; alpha 0 stays see-through. */
+/* Woven wool rug: one weave pattern, any colour. Kept in its own function
+ * so every carpet colour is the same cloth, only the dye changes. */
+static void paint_carpet(T t, int r, int g, int b) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      float n = fox_hashf(x, y, t.tile, 313u);
+      int rr = r, gg = g, bb = b;
+      if (n < 0.14f) { rr += 26; gg += 10; bb += 8; }
+      if ((x + y) % 8 == 0) { rr -= 26; gg -= 12; bb -= 10; }
+      if (x == 0 || x == 31 || y == 0 || y == 31) { rr -= 40; gg -= 20; bb -= 16; }
+      tpx(t, x, y, rr, gg, bb, 255);
+    }
+}
+
+/* Iron plate: the fitted metal under lamp bodies, poles, chains and caps. */
+static void paint_iron(T t) {
+  for (int y = 0; y < ATLAS_TILE; ++y)
+    for (int x = 0; x < ATLAS_TILE; ++x) {
+      float n = fox_hashf(x, y, t.tile, 317u);
+      int r = 74, g = 76, b = 82;
+      if (x % 4 == 0) { r -= 10; g -= 10; b -= 10; } /* vertical grain */
+      if (y == 0 || y == 31) { r -= 18; g -= 18; b -= 18; }
+      if (n < 0.1f) { r -= 8; g -= 8; b -= 8; }
+      /* bolt heads at a regular pitch */
+      if ((x % 10 == 5) && (y % 10 == 5)) { r += 34; g += 34; b += 38; }
+      tpx(t, x, y, r, g, b, 255);
+    }
+}
+
 static void paint_deco(T t, int kind) {
   for (int y = 0; y < ATLAS_TILE; ++y)
     for (int x = 0; x < ATLAS_TILE; ++x) {
@@ -635,46 +664,40 @@ static void paint_deco(T t, int kind) {
           if (x >= 15 && x <= 16 && y >= 4 && y <= 6) { r = 255; g = 230; b = 130; }
         }
       } else if (kind == 2) {
-        /* lantern: iron cage over a glowing core that falls off to the bars */
-        if (x >= 7 && x <= 24 && y >= 5 && y <= 27) {
+        /* lantern: iron cage over a glowing core, painted edge to edge. The
+         * tile is mapped onto every face of a closed box, so transparent
+         * margins here would show as see-through slits between the sides. */
+        int frame = (x <= 1 || x >= 30 || y <= 1 || y >= 30);
+        int bar = (x == 6 || x == 7 || x == 24 || x == 25 || x == 15 || x == 16);
+        int ring = (y == 3 || y == 28);
+        if (frame || bar || ring) {
+          r = 62; g = 50; b = 40; a = 255;
+          if (n < 0.1f) { r += 10; g += 9; b += 7; }
+        } else {
           float dx = (x < 16 ? 16 - x : x - 15) / 9.0f;
           float dy = (y < 16 ? 16 - y : y - 15) / 12.0f;
           float d = (dx + dy) * 0.5f;
           r = 255; g = 214 - (int)(58 * d); b = 128 - (int)(76 * d); a = 255;
           if (n < 0.08f) { g += 8; b += 10; }
-          if (x == 7 || x == 24 || y == 5 || y == 27 || x == 15 || x == 16) {
-            r = 62; g = 50; b = 40;
-          }
         }
-        if (x >= 9 && x <= 22 && y >= 2 && y <= 4) { r = 62; g = 50; b = 40; a = 255; }
-        if (x >= 14 && x <= 17 && y <= 1) { r = 62; g = 50; b = 40; a = 255; }
-        if (x >= 15 && x <= 16 && y == 0) { r = 96; g = 82; b = 64; a = 255; }
       } else if (kind == 3) {
-        /* street lamp: iron pole with a flared base, caged glowing head */
-        if (x >= 14 && x <= 17 && y >= 13 && y <= 27) {
-          r = 74; g = 76; b = 82; a = 255;
-          if (x == 14) { r += 18; g += 18; b += 18; }
-          if (x == 17) { r -= 22; g -= 22; b -= 22; }
-        }
-        if (y >= 28 && x >= 12 && x <= 19) { r = 62; g = 62; b = 68; a = 255; }
-        if (x >= 9 && x <= 22 && y >= 3 && y <= 13) {
-          float dx = (x < 16 ? 16 - x : x - 15) / 7.0f;
-          float dy = (y < 8 ? 8 - y : y - 7) / 6.0f;
+        /* street lamp head: caged glow edge to edge, same reason as the
+         * lantern - the head is a closed box face, not a sprite. */
+        int frame = (x <= 1 || x >= 30 || y <= 1 || y >= 30);
+        int bar = (x == 7 || x == 24 || x == 15 || x == 16);
+        int ring = (y == 4 || y == 27);
+        if (frame || bar || ring) {
+          r = 62; g = 56; b = 50; a = 255;
+          if (n < 0.1f) { r += 9; g += 9; b += 8; }
+        } else {
+          float dx = (x < 16 ? 16 - x : x - 15) / 9.0f;
+          float dy = (y < 16 ? 16 - y : y - 15) / 12.0f;
           float d = (dx + dy) * 0.5f;
           r = 255; g = 222 - (int)(52 * d); b = 140 - (int)(70 * d); a = 255;
           if (n < 0.08f) { g += 6; }
-          if (x == 9 || x == 22 || y == 3 || y == 13 || x == 15 || x == 16) {
-            r = 62; g = 56; b = 50;
-          }
         }
-        if (x >= 8 && x <= 23 && y == 2) { r = 62; g = 56; b = 50; a = 255; }
-        if (x >= 15 && x <= 16 && y <= 1) { r = 62; g = 56; b = 50; a = 255; }
       } else if (kind == 4) {
-        /* carpet: woven red wool */
-        r = 172; g = 62; b = 52; a = 255;
-        if (n < 0.14f) { r += 26; g += 10; b += 8; }
-        if ((x + y) % 8 == 0) { r -= 26; g -= 12; b -= 10; }
-        if (x == 0 || x == 31 || y == 0 || y == 31) { r -= 40; g -= 20; b -= 16; }
+        paint_carpet(t, 172, 62, 52);
       } else if (kind == 5) {
         /* painting: gilded frame over a tiny landscape */
         if (x <= 1 || x >= 30 || y <= 1 || y >= 30) { r = 96; g = 66; b = 38; a = 255; }

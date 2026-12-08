@@ -146,6 +146,48 @@ typedef enum {
   BLK_CARPET,
   BLK_PAINTING,
   BLK_BOOKSHELF,
+  /* Oriented stair variants. Placement picks the variant whose open side
+   * faces the player, so a stair keeps the orientation it was placed with
+   * instead of re-deriving it from whatever neighbour appears later. The
+   * base ids above stay the +X orientation for old saves. Appended after
+   * everything else so every saved block id keeps its meaning. */
+  BLK_BIRCH_STAIR_XM,
+  BLK_BIRCH_STAIR_ZP,
+  BLK_BIRCH_STAIR_ZM,
+  BLK_SPRUCE_STAIR_XM,
+  BLK_SPRUCE_STAIR_ZP,
+  BLK_SPRUCE_STAIR_ZM,
+  BLK_JUNGLE_STAIR_XM,
+  BLK_JUNGLE_STAIR_ZP,
+  BLK_JUNGLE_STAIR_ZM,
+  BLK_ACACIA_STAIR_XM,
+  BLK_ACACIA_STAIR_ZP,
+  BLK_ACACIA_STAIR_ZM,
+  BLK_DARK_STAIR_XM,
+  BLK_DARK_STAIR_ZP,
+  BLK_DARK_STAIR_ZM,
+  BLK_OAK_STAIR_XM,
+  BLK_OAK_STAIR_ZP,
+  BLK_OAK_STAIR_ZM,
+  BLK_STONE_STAIRS_XM,
+  BLK_STONE_STAIRS_ZP,
+  BLK_STONE_STAIRS_ZM,
+  /* One carpet per colour the dyes come in, the original red included. */
+  BLK_CARPET_WHITE,
+  BLK_CARPET_BLACK,
+  BLK_CARPET_LGRAY,
+  BLK_CARPET_DGRAY,
+  BLK_CARPET_YELLOW,
+  BLK_CARPET_BLUE,
+  BLK_CARPET_ORANGE,
+  BLK_CARPET_GREEN,
+  BLK_CARPET_VIOLET,
+  BLK_CARPET_RED_ORANGE,
+  BLK_CARPET_YELLOW_ORANGE,
+  BLK_CARPET_YELLOW_GREEN,
+  BLK_CARPET_BLUE_GREEN,
+  BLK_CARPET_BLUE_VIOLET,
+  BLK_CARPET_RED_VIOLET,
   BLK_COUNT
 } Block;
 
@@ -201,6 +243,7 @@ typedef struct {
   uint8_t blend;    /* drawn in the glass sub-pass: blended, depth writing */
   uint8_t emit;     /* self-lit decoration: baked at full brightness */
   uint8_t place_on; /* 1: solid below; 2: solid side; 3: solid above */
+  uint8_t hidden;   /* 1: state id of another block, kept out of the inventory */
 } BlockInfo;
 
 extern const BlockInfo k_blocks[BLK_COUNT];
@@ -256,6 +299,12 @@ Block world_get(const World *w, int x, int y, int z); /* AIR outside the box */
    +x when there is none. Shared by the mesher and player collision so a
    stair's hitbox always matches its geometry. */
 int world_stair_rise(const World *w, int x, int y, int z, Block self);
+
+/* The face an oriented stair id rises on, or -1 for the legacy base ids. */
+int world_stair_face(Block self);
+
+/* The stair variant whose open side faces a player looking along yaw. */
+Block world_stair_orient(Block base, float yaw);
 void world_set(World *w, int x, int y, int z, Block b);
 bool world_solid_at(const World *w, int x, int y, int z);
 bool world_opaque_at(const World *w, int x, int y, int z);

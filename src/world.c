@@ -171,13 +171,77 @@ const BlockInfo k_blocks[BLK_COUNT] = {
     [BLK_LANTERN] = {"LANTERN", ALL6(TL_LANTERN), 1, 0, 0, 0, CAT_LIGHT, SHAPE_LAMP, 0, 1, 1},
     [BLK_HANGING_LANTERN] = {"HANGING LANTERN", ALL6(TL_LANTERN), 1, 0, 0, 0, CAT_LIGHT, SHAPE_LAMP, 0, 1, 3},
     [BLK_STREET_LAMP] = {"STREET LAMP", ALL6(TL_STREET_LAMP), 1, 0, 0, 0, CAT_LIGHT, SHAPE_LAMP, 0, 1, 1},
-    [BLK_CARPET] = {"CARPET", ALL6(TL_CARPET), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET] = {"RED CARPET", ALL6(TL_CARPET), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_WHITE] = {"WHITE CARPET", ALL6(TL_CARPET_WHITE), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_BLACK] = {"BLACK CARPET", ALL6(TL_CARPET_BLACK), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_LGRAY] = {"LIGHT GREY CARPET", ALL6(TL_CARPET_LGRAY), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_DGRAY] = {"GREY CARPET", ALL6(TL_CARPET_DGRAY), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_YELLOW] = {"YELLOW CARPET", ALL6(TL_CARPET_YELLOW), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_BLUE] = {"BLUE CARPET", ALL6(TL_CARPET_BLUE), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_ORANGE] = {"ORANGE CARPET", ALL6(TL_CARPET_ORANGE), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_GREEN] = {"GREEN CARPET", ALL6(TL_CARPET_GREEN), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_VIOLET] = {"VIOLET CARPET", ALL6(TL_CARPET_VIOLET), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_RED_ORANGE] = {"RED ORANGE CARPET", ALL6(TL_CARPET_RED_ORANGE), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_YELLOW_ORANGE] = {"YELLOW ORANGE CARPET", ALL6(TL_CARPET_YELLOW_ORANGE), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_YELLOW_GREEN] = {"YELLOW GREEN CARPET", ALL6(TL_CARPET_YELLOW_GREEN), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_BLUE_GREEN] = {"BLUE GREEN CARPET", ALL6(TL_CARPET_BLUE_GREEN), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_BLUE_VIOLET] = {"BLUE VIOLET CARPET", ALL6(TL_CARPET_BLUE_VIOLET), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
+    [BLK_CARPET_RED_VIOLET] = {"RED VIOLET CARPET", ALL6(TL_CARPET_RED_VIOLET), 0, 0, 0, 0, CAT_BUILD, SHAPE_CARPET, 0, 0, 1},
     [BLK_PAINTING] = {"PAINTING", ALL6(TL_PAINTING), 0, 0, 0, 0, CAT_BUILD, SHAPE_PAINT, 0, 0, 0},
     [BLK_BOOKSHELF] = {"BOOKSHELF", ALL6(TL_BOOKSHELF), 1, 1, 0, 0, CAT_BUILD, SHAPE_FULL, 0, 0, 0},
+    /* Oriented stair states: same look as their base stair, kept out of the
+     * inventory. Placement picks the variant whose open side faces the
+     * player; the base ids above stay what old saves contain. */
+    [BLK_BIRCH_STAIR_XM] = {"BIRCH STAIR", ALL6(TL_BIRCH_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_BIRCH_STAIR_ZP] = {"BIRCH STAIR", ALL6(TL_BIRCH_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_BIRCH_STAIR_ZM] = {"BIRCH STAIR", ALL6(TL_BIRCH_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_SPRUCE_STAIR_XM] = {"SPRUCE STAIR", ALL6(TL_SPRUCE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_SPRUCE_STAIR_ZP] = {"SPRUCE STAIR", ALL6(TL_SPRUCE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_SPRUCE_STAIR_ZM] = {"SPRUCE STAIR", ALL6(TL_SPRUCE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_JUNGLE_STAIR_XM] = {"JUNGLE STAIR", ALL6(TL_JUNGLE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_JUNGLE_STAIR_ZP] = {"JUNGLE STAIR", ALL6(TL_JUNGLE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_JUNGLE_STAIR_ZM] = {"JUNGLE STAIR", ALL6(TL_JUNGLE_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_ACACIA_STAIR_XM] = {"ACACIA STAIR", ALL6(TL_ACACIA_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_ACACIA_STAIR_ZP] = {"ACACIA STAIR", ALL6(TL_ACACIA_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_ACACIA_STAIR_ZM] = {"ACACIA STAIR", ALL6(TL_ACACIA_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_DARK_STAIR_XM] = {"DARK OAK STAIR", ALL6(TL_DARK_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_DARK_STAIR_ZP] = {"DARK OAK STAIR", ALL6(TL_DARK_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_DARK_STAIR_ZM] = {"DARK OAK STAIR", ALL6(TL_DARK_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_OAK_STAIR_XM] = {"OAK STAIR", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_OAK_STAIR_ZP] = {"OAK STAIR", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_OAK_STAIR_ZM] = {"OAK STAIR", ALL6(TL_PLANK), 1, 1, 0, 0, CAT_WOOD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_STONE_STAIRS_XM] = {"STONE STAIRS", ALL6(TL_STONE_BRICK), 1, 1, 0, 0, CAT_BUILD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_STONE_STAIRS_ZP] = {"STONE STAIRS", ALL6(TL_STONE_BRICK), 1, 1, 0, 0, CAT_BUILD, SHAPE_STAIR, 0, 0, 0, 1},
+    [BLK_STONE_STAIRS_ZM] = {"STONE STAIRS", ALL6(TL_STONE_BRICK), 1, 1, 0, 0, CAT_BUILD, SHAPE_STAIR, 0, 0, 0, 1},
 };
 
 /* See world.h: one table, two consumers (mesher and collision). */
+
+/* The oriented stair ids and the face each one rises on. The base ids are
+ * not here: those keep deriving their rise from the neighbours, which is
+ * what old saves were built with. */
+static const struct {
+  Block id;
+  int face;
+} k_stair_faces[] = {
+    {BLK_BIRCH_STAIR_XM, FACE_XM}, {BLK_BIRCH_STAIR_ZP, FACE_ZP}, {BLK_BIRCH_STAIR_ZM, FACE_ZM},
+    {BLK_SPRUCE_STAIR_XM, FACE_XM}, {BLK_SPRUCE_STAIR_ZP, FACE_ZP}, {BLK_SPRUCE_STAIR_ZM, FACE_ZM},
+    {BLK_JUNGLE_STAIR_XM, FACE_XM}, {BLK_JUNGLE_STAIR_ZP, FACE_ZP}, {BLK_JUNGLE_STAIR_ZM, FACE_ZM},
+    {BLK_ACACIA_STAIR_XM, FACE_XM}, {BLK_ACACIA_STAIR_ZP, FACE_ZP}, {BLK_ACACIA_STAIR_ZM, FACE_ZM},
+    {BLK_DARK_STAIR_XM, FACE_XM}, {BLK_DARK_STAIR_ZP, FACE_ZP}, {BLK_DARK_STAIR_ZM, FACE_ZM},
+    {BLK_OAK_STAIR_XM, FACE_XM}, {BLK_OAK_STAIR_ZP, FACE_ZP}, {BLK_OAK_STAIR_ZM, FACE_ZM},
+    {BLK_STONE_STAIRS_XM, FACE_XM}, {BLK_STONE_STAIRS_ZP, FACE_ZP}, {BLK_STONE_STAIRS_ZM, FACE_ZM},
+};
+
+int world_stair_face(Block self) {
+  for (unsigned i = 0; i < sizeof k_stair_faces / sizeof k_stair_faces[0]; ++i)
+    if (k_stair_faces[i].id == self) return k_stair_faces[i].face;
+  return -1;
+}
+
 int world_stair_rise(const World *w, int x, int y, int z, Block self) {
+  int f = world_stair_face(self);
+  if (f >= 0) return f;
   static const int h[4][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 0, 1}, {0, 0, -1}};
   static const int hf[4] = {FACE_XP, FACE_XM, FACE_ZP, FACE_ZM};
   for (int i = 0; i < 4; ++i) {
@@ -185,6 +249,31 @@ int world_stair_rise(const World *w, int x, int y, int z, Block self) {
     if (k_blocks[nb].opaque && nb != self) return hf[i];
   }
   return FACE_XP;
+}
+
+/* The stair variant whose open side faces a player looking along yaw: the
+ * rise goes away from the player, so the low half lands in front of them.
+ * Base ids that have no variants come back unchanged. */
+Block world_stair_orient(Block base, float yaw) {
+  vec3 d = m4_dir(yaw, 0.0f);
+  int face = fabsf(d.x) >= fabsf(d.z) ? (d.x > 0 ? FACE_XP : FACE_XM)
+                                      : (d.z > 0 ? FACE_ZP : FACE_ZM);
+  if (face == FACE_XP) return base;
+  static const struct {
+    Block base;
+    Block var[3]; /* XM, ZP, ZM in that order */
+  } k_stair_variants[] = {
+      {BLK_BIRCH_STAIR, {BLK_BIRCH_STAIR_XM, BLK_BIRCH_STAIR_ZP, BLK_BIRCH_STAIR_ZM}},
+      {BLK_SPRUCE_STAIR, {BLK_SPRUCE_STAIR_XM, BLK_SPRUCE_STAIR_ZP, BLK_SPRUCE_STAIR_ZM}},
+      {BLK_JUNGLE_STAIR, {BLK_JUNGLE_STAIR_XM, BLK_JUNGLE_STAIR_ZP, BLK_JUNGLE_STAIR_ZM}},
+      {BLK_ACACIA_STAIR, {BLK_ACACIA_STAIR_XM, BLK_ACACIA_STAIR_ZP, BLK_ACACIA_STAIR_ZM}},
+      {BLK_DARK_STAIR, {BLK_DARK_STAIR_XM, BLK_DARK_STAIR_ZP, BLK_DARK_STAIR_ZM}},
+      {BLK_OAK_STAIR, {BLK_OAK_STAIR_XM, BLK_OAK_STAIR_ZP, BLK_OAK_STAIR_ZM}},
+      {BLK_STONE_STAIRS, {BLK_STONE_STAIRS_XM, BLK_STONE_STAIRS_ZP, BLK_STONE_STAIRS_ZM}},
+  };
+  for (unsigned i = 0; i < sizeof k_stair_variants / sizeof k_stair_variants[0]; ++i)
+    if (k_stair_variants[i].base == base) return k_stair_variants[i].var[face - 1];
+  return base;
 }
 
 /* ------------------------------------------------------------------ storage */

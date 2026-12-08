@@ -428,6 +428,13 @@ static void build_deco_demo(Game *g) {
   world_set(w, bx + 5, gy + 2, bz + 3, BLK_BOOKSHELF);
   world_set(w, bx + 5, gy + 3, bz + 3, BLK_BOOKSHELF);
   for (int dx = 0; dx <= 3; ++dx) world_set(w, bx + dx, gy + 2, bz + 4, BLK_CARPET);
+  /* the dye wheel in cloth form: two rows of four behind the red one */
+  static const Block k_demo_carpets[8] = {BLK_CARPET_WHITE,   BLK_CARPET_BLACK,
+                                          BLK_CARPET_LGRAY,   BLK_CARPET_DGRAY,
+                                          BLK_CARPET_YELLOW,  BLK_CARPET_BLUE,
+                                          BLK_CARPET_ORANGE,  BLK_CARPET_GREEN};
+  for (int i = 0; i < 8; ++i)
+    world_set(w, bx + (i & 3), gy + 2, bz + 5 + (i >> 2), k_demo_carpets[i]);
   g->player.pos = v3((float)bx + 2, (float)gy + 3.4f, (float)bz + 8);
   g->player.vel = v3(0, 0, 0);
   g->player.yaw = g->cam.yaw = 0;
