@@ -483,13 +483,28 @@ static Block column_block(const World *w, int x, int y, int z, int surf, float r
   if (y > surf) {
     return (y <= w->water_y) ? BLK_WATER : BLK_AIR;
   }
+  /* bed is the muddy floor of a lake; beach is the dry shore at or just above
+   * the water line. They are mutually exclusive so the beach sandstone band
+   * never sneaks under a lake bed. */
+  bool bed = surf < w->water_y;
+  bool beach = !bed && surf <= w->water_y + 1;
+
   if (y == surf) {
+    /* Patchy snow crowns the highest ground. Terrain here is gentle (no peak
+     * ever climbs far above the water line), so the snow line is a fixed height
+     * above the water rather than a fraction of a summit; the noise keeps the
+     * edge ragged. */
+    if (surf >= w->water_y + 4 && fbm2((float)x * 0.06f, (float)z * 0.06f, 2, w->seed ^ 0x5c0fu) > 0.45f)
+      return BLK_SNOW;
     if (rocky > 0.5f) return BLK_STONE;
-    if (surf <= w->water_y + 1) return BLK_SAND;
+    if (bed) return BLK_CLAY;
+    if (beach) return BLK_SAND;
     return BLK_GRASS;
   }
   int depth = surf - y;
-  if (depth <= 2) return (surf <= w->water_y + 1 || rocky > 0.5f) ? BLK_SAND : BLK_DIRT;
+  if (bed && depth <= 3) return BLK_CLAY;
+  if (depth <= 2) return (beach || rocky > 0.5f) ? BLK_SAND : BLK_DIRT;
+  if (beach && depth <= 4) return BLK_SANDSTONE; /* sandstone band under the shore */
   if (depth <= 4 && rocky > 0.5f) return BLK_COBBLE;
   if (y <= 5) return BLK_SLATE;
   if (depth <= 5 && rocky > 0.5f) return BLK_STONE;
@@ -498,6 +513,14 @@ static Block column_block(const World *w, int x, int y, int z, int surf, float r
     float cave = fbm2((float)(x + z * 7) * 0.055f, (float)(x * 3 - z) * 0.055f, 2, w->seed ^ 0xc0ffeeu);
     float third = noise3((float)x * 0.06f, (float)y * 0.09f, (float)z * 0.06f, w->seed ^ 0x19u);
     if (cave > 0.66f && third > 0.42f && third < 0.62f) return BLK_AIR;
+  }
+  /* Deep rock: marble runs in veins with mossy stone rimming them. One noise
+   * field decides both, so the chunk generator and the single-voxel mirror in
+   * generated_block always agree. */
+  if (depth > 5) {
+    float rock = noise3((float)x * 0.06f, (float)y * 0.09f, (float)z * 0.06f, w->seed ^ 0xd3adcu);
+    if (rock > 0.81f) return BLK_MARBLE;
+    if (rock > 0.73f) return BLK_MOSSY_STONE;
   }
   return BLK_STONE;
 }
